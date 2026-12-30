@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Styling;
@@ -22,6 +23,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly ConfigStore _configStore;
     private readonly UpdateService _updater;
     private readonly Action _exitApp;
+    private CancellationTokenSource? _webAiDebounceCts;
+    private bool _suppressWebAiDebounce;
 
     public MediaService Media { get; }
     public StudioConfig Config { get; }
@@ -49,7 +52,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _useSemanticModel = true;
     [ObservableProperty] private bool _scenePriority = true;
     [ObservableProperty] private bool _strictInstrumental = true;
-    [ObservableProperty] private bool _autoDuck = true;
+    [ObservableProperty] private bool _autoDuck = false;
     [ObservableProperty] private bool _adaptiveLoudness = true;
     [ObservableProperty] private bool _smartCueIn = true;
     [ObservableProperty] private bool _skipCompleted = true;
@@ -61,11 +64,13 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _freezeTail = "0:00";
     [ObservableProperty] private int _minTracksPerEpisode = 1;
     [ObservableProperty] private int _maxTracksPerEpisode = 3;
-    [ObservableProperty] private bool _outputAudio = true;
+    [ObservableProperty] private bool _outputAudio = false;
     [ObservableProperty] private bool _outputVideo = true;
-    [ObservableProperty] private bool _outputTimeline = true;
-    [ObservableProperty] private bool _outputTranscript = true;
+    [ObservableProperty] private bool _outputTimeline = false;
+    [ObservableProperty] private bool _outputTranscript = false;
     [ObservableProperty] private bool _overwrite;
+    [ObservableProperty] private bool _showExtraOutputFiles;
+    [ObservableProperty] private string _cacheSizeText = "0 KB";
 
     // KPI & Progress
     [ObservableProperty] private int _totalCount;
@@ -109,6 +114,11 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _webAiRawJson = "";
     [ObservableProperty] private int _webAiSavedCount;
     [ObservableProperty] private string _webAiStatus = "";
+    [ObservableProperty] private string _webAiPlanFeedback = "粘贴或编辑 JSON 后自动校验同步";
+    [ObservableProperty] private bool _webAiJsonHasError;
+    [ObservableProperty] private bool _webAiIncludeScenes;
+    [ObservableProperty] private bool _isExportingWebAi;
+    [ObservableProperty] private double _webAiProgressPercent;
 
     // Diagnostics & Updates
     [ObservableProperty] private string _diagnosticsJson = "";
@@ -226,7 +236,7 @@ public sealed partial class MainViewModel : ObservableObject
                 IsBackendReady = true;
             });
 
-            await Task.WhenAll(RefreshModelsAsync(), InspectBatchAsync(), RefreshWebAiPlansAsync());
+            await Task.WhenAll(RefreshModelsAsync(), InspectBatchAsync(), RefreshWebAiPlansAsync(), RefreshCacheInfoAsync());
         }
         catch (Exception ex)
         {
@@ -239,10 +249,58 @@ public sealed partial class MainViewModel : ObservableObject
     public bool ShowValidationWarning => !IsBatchRunning && TotalCount == 0 && !string.IsNullOrWhiteSpace(ValidationBanner);
     public string QueueCountText => $"{CompletedCount} / {TotalCount} 集";
 
+    public bool IsOutputVideoOnly => OutputVideo && !OutputAudio;
+    public bool IsOutputAudioOnly => !OutputVideo && OutputAudio;
+    public bool IsOutputVideoAndAudio => OutputVideo && OutputAudio;
+
+    partial void OnOutputVideoChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsOutputVideoOnly));
+        OnPropertyChanged(nameof(IsOutputAudioOnly));
+        OnPropertyChanged(nameof(IsOutputVideoAndAudio));
+        SyncToConfig();
+    }
+
+    partial void OnOutputAudioChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsOutputVideoOnly));
+        OnPropertyChanged(nameof(IsOutputAudioOnly));
+        OnPropertyChanged(nameof(IsOutputVideoAndAudio));
+        SyncToConfig();
+    }
+
+    partial void OnOutputTimelineChanged(bool value) => SyncToConfig();
+    partial void OnOutputTranscriptChanged(bool value) => SyncToConfig();
+    partial void OnSkipCompletedChanged(bool value) => SyncToConfig();
+    partial void OnOverwriteChanged(bool value) => SyncToConfig();
+    partial void OnAutoDuckChanged(bool value) => SyncToConfig();
+    partial void OnFadeInChanged(double value) => FadeOut = value;
+
+    [RelayCommand]
+    private void SetOutputMode(string mode)
+    {
+        switch (mode)
+        {
+            case "video":
+                OutputVideo = true;
+                OutputAudio = false;
+                break;
+            case "audio":
+                OutputVideo = false;
+                OutputAudio = true;
+                break;
+            case "both":
+                OutputVideo = true;
+                OutputAudio = true;
+                break;
+        }
+    }
+
     partial void OnActiveTabChanged(int value)
     {
         OnPropertyChanged(nameof(TimelineVideoSource));
         OnPropertyChanged(nameof(ScriptVideoSource));
+        if (value == 4) _ = RefreshCacheInfoAsync();
     }
 
     partial void OnActiveVideoSourceChanged(string? value)
@@ -302,6 +360,7 @@ public sealed partial class MainViewModel : ObservableObject
             VideosPath = path;
             SyncToConfig();
             await InspectBatchAsync();
+            await RefreshWebAiPlansAsync();
         }
     }
 
@@ -315,6 +374,7 @@ public sealed partial class MainViewModel : ObservableObject
             VideosPath = path;
             SyncToConfig();
             await InspectBatchAsync();
+            await RefreshWebAiPlansAsync();
         }
     }
 
@@ -360,6 +420,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             SyncToConfig();
             await InspectBatchAsync();
+            await RefreshWebAiPlansAsync();
             ShowToast($"已载入：{Path.GetFileName(res.Path)}");
         }
         catch (Exception ex)
@@ -668,25 +729,105 @@ public sealed partial class MainViewModel : ObservableObject
 
     // Web AI commands
     [RelayCommand]
-    private async Task ExportWebAiPromptAsync()
+    private Task ExportWebAiPromptAsync() => RunWebAiExportInternalAsync(transcribeMissing: false);
+
+    [RelayCommand]
+    private Task ExtractDialogueAndExportAsync() => RunWebAiExportInternalAsync(transcribeMissing: true);
+
+    [RelayCommand]
+    private async Task StopWebAiExportAsync()
     {
         if (!IsBackendReady) return;
+        try { await _rpc.CallRawAsync("webai:stop"); } catch { }
+    }
+
+    private async Task RunWebAiExportInternalAsync(bool transcribeMissing)
+    {
+        if (!IsBackendReady || IsExportingWebAi) return;
+        IsExportingWebAi = true;
+        WebAiProgressPercent = 2;
         try
         {
-            WebAiStatus = "正在汇总对白与转场…";
-            var res = await _rpc.CallAsync<WebAiExportResult>("webai:export-prompt", SyncToConfig());
+            var cfg = SyncToConfig();
+            WebAiStatus = transcribeMissing
+                ? "正在离线识别台词…"
+                : (WebAiIncludeScenes ? "正在分析镜头转场…" : "正在生成剧情包…");
+            var res = await _rpc.CallAsync<WebAiExportResult>("webai:export-prompt", new
+            {
+                videos = cfg.Videos,
+                music = cfg.Music,
+                output = cfg.Output,
+                transcripts = cfg.Transcripts,
+                detectScenesIfMissing = WebAiIncludeScenes,
+                transcribeMissing,
+            });
+            WebAiProgressPercent = 100;
             WebAiPrompt = res.Prompt;
             if (CopyClipboardAsync is not null && !string.IsNullOrWhiteSpace(res.Prompt))
                 await CopyClipboardAsync(res.Prompt);
             WebAiStatus = res.MissingTranscripts.Count > 0
-                ? $"已复制 {res.EpisodeCount} 集（{res.MissingTranscripts.Count} 集缺字幕）"
-                : $"已复制 {res.EpisodeCount} 集剧情包";
+                ? $"已复制 {res.EpisodeCount} 集（{res.MissingTranscripts.Count} 集尚无台词，点「提取台词」可离线识别）"
+                : $"已复制 {res.EpisodeCount} 集完整台词剧情包";
             ShowToast("已复制到剪贴板");
+            if (transcribeMissing) await InspectBatchAsync();
         }
         catch (Exception ex)
         {
-            WebAiStatus = "";
-            ShowToast(ex.Message, true);
+            WebAiStatus = ex.Message.Contains("abort", StringComparison.OrdinalIgnoreCase) ? "已停止" : "";
+            if (!ex.Message.Contains("abort", StringComparison.OrdinalIgnoreCase))
+                ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            IsExportingWebAi = false;
+        }
+    }
+
+    partial void OnWebAiRawJsonChanged(string value)
+    {
+        if (!IsBackendReady || _suppressWebAiDebounce) return;
+        _webAiDebounceCts?.Cancel();
+        _webAiDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _webAiDebounceCts = cts;
+        _ = DebouncedSyncWebAiJsonAsync(value, cts.Token);
+    }
+
+    private async Task DebouncedSyncWebAiJsonAsync(string rawText, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(380, ct);
+            if (string.IsNullOrWhiteSpace(rawText))
+            {
+                await _rpc.CallRawAsync("webai:clear-plans", new { output = OutputPath }, ct);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    WebAiSavedCount = 0;
+                    WebAiJsonHasError = false;
+                    WebAiPlanFeedback = "方案已清空，可粘贴新的 JSON";
+                });
+                return;
+            }
+
+            var res = await _rpc.CallRawAsync("webai:import-plan", new { output = OutputPath, rawText, replace = true }, ct);
+            var epCount = res.TryGetProperty("episodeCount", out var ec) ? ec.GetInt32() : 0;
+            var segCount = res.TryGetProperty("totalSegments", out var sc) ? sc.GetInt32() : 0;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                WebAiSavedCount = epCount;
+                WebAiJsonHasError = false;
+                WebAiPlanFeedback = $"已实时同步 {epCount} 集（共 {segCount} 段），点击右上角即可整批渲染";
+            });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                WebAiJsonHasError = true;
+                WebAiPlanFeedback = ex.Message;
+            });
         }
     }
 
@@ -694,14 +835,26 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ImportWebAiPlanAsync()
     {
         if (!IsBackendReady) return;
+        _webAiDebounceCts?.Cancel();
+        if (string.IsNullOrWhiteSpace(WebAiRawJson))
+        {
+            await ClearWebAiPlansAsync();
+            return;
+        }
         try
         {
-            await _rpc.CallRawAsync("webai:import-plan", new { output = OutputPath, rawText = WebAiRawJson });
-            await RefreshWebAiPlansAsync();
-            ShowToast("已保存配乐方案");
+            var res = await _rpc.CallRawAsync("webai:import-plan", new { output = OutputPath, rawText = WebAiRawJson, replace = true });
+            var epCount = res.TryGetProperty("episodeCount", out var ec) ? ec.GetInt32() : 0;
+            var segCount = res.TryGetProperty("totalSegments", out var sc) ? sc.GetInt32() : 0;
+            WebAiSavedCount = epCount;
+            WebAiJsonHasError = false;
+            WebAiPlanFeedback = $"已保存 {epCount} 集（共 {segCount} 段），点击右上角即可整批渲染";
+            ShowToast($"已保存 {epCount} 集配乐方案");
         }
         catch (Exception ex)
         {
+            WebAiJsonHasError = true;
+            WebAiPlanFeedback = ex.Message;
             ShowToast(ex.Message, true);
         }
     }
@@ -710,10 +863,14 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ClearWebAiPlansAsync()
     {
         if (!IsBackendReady) return;
+        _webAiDebounceCts?.Cancel();
         try
         {
             await _rpc.CallRawAsync("webai:clear-plans", new { output = OutputPath });
-            await RefreshWebAiPlansAsync();
+            WebAiRawJson = "";
+            WebAiSavedCount = 0;
+            WebAiJsonHasError = false;
+            WebAiPlanFeedback = "方案已清空";
             ShowToast("已清空网页 AI 方案");
         }
         catch (Exception ex)
@@ -728,9 +885,57 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var res = await _rpc.CallAsync<WebAiPlansResult>("webai:get-plans", new { output = OutputPath });
-            await Dispatcher.UIThread.InvokeAsync(() => WebAiSavedCount = res.Count);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                WebAiSavedCount = res.Count;
+                WebAiJsonHasError = false;
+                _suppressWebAiDebounce = true;
+                try
+                {
+                    WebAiRawJson = res.Count > 0 ? res.FormattedJson : "";
+                }
+                finally
+                {
+                    _suppressWebAiDebounce = false;
+                }
+                WebAiPlanFeedback = res.Count > 0
+                    ? $"已载入上次保存的 {res.Count} 集方案（可直接编辑或点右上角清空）"
+                    : "粘贴或编辑 JSON 后自动校验同步";
+            });
         }
         catch { }
+    }
+
+    public async Task RefreshCacheInfoAsync()
+    {
+        if (!IsBackendReady || string.IsNullOrWhiteSpace(OutputPath)) return;
+        try
+        {
+            var res = await _rpc.CallAsync<CacheInfoResult>("cache:info", new { output = OutputPath });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                CacheSizeText = res.Bytes <= 0
+                    ? "0 KB"
+                    : (res.Bytes < 1024 * 1024 ? $"{Math.Max(1, res.Bytes / 1024)} KB" : $"{res.Bytes / (1024.0 * 1024.0):F1} MB");
+            });
+        }
+        catch { }
+    }
+
+    [RelayCommand]
+    private async Task ClearCacheAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            await _rpc.CallRawAsync("cache:clear", new { output = OutputPath });
+            CacheSizeText = "0 KB";
+            ShowToast("已清理临时缓存");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
     }
 
     // Diagnostics & Updates
@@ -802,12 +1007,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             case "drama":
                 Transcribe = true; UseSemanticModel = true; ScenePriority = true; StrictInstrumental = true;
-                AutoDuck = true; AdaptiveLoudness = true; SmartCueIn = true; DuckDb = -10; MinTracksPerEpisode = 1; MaxTracksPerEpisode = 3;
+                AdaptiveLoudness = true; SmartCueIn = true; DuckDb = -10; MinTracksPerEpisode = 1; MaxTracksPerEpisode = 3;
                 ShowToast("已应用：短剧标准");
                 break;
             case "fast":
                 Transcribe = false; UseSemanticModel = false; ScenePriority = true; StrictInstrumental = true;
-                AutoDuck = true; AdaptiveLoudness = true; SmartCueIn = true; DuckDb = -8; MinTracksPerEpisode = 1; MaxTracksPerEpisode = 2;
+                AdaptiveLoudness = true; SmartCueIn = true; DuckDb = -8; MinTracksPerEpisode = 1; MaxTracksPerEpisode = 2;
                 ShowToast("已应用：极速出片");
                 break;
             case "review":
@@ -825,6 +1030,17 @@ public sealed partial class MainViewModel : ObservableObject
         Dispatcher.UIThread.Post(() =>
         {
             var type = payload.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+            if (type == "webai-progress")
+            {
+                var phase = payload.TryGetProperty("phase", out var ph) ? ph.GetString() ?? "" : "";
+                var done = payload.TryGetProperty("completed", out var c) ? c.GetInt32() : 0;
+                var total = payload.TryGetProperty("total", out var tot) ? tot.GetInt32() : 0;
+                var ep = payload.TryGetProperty("episode", out var epProp) ? epProp.GetString() ?? "" : "";
+                var prefix = phase == "transcribe" ? "识别台词" : phase == "scene" ? "分析转场" : "汇总中";
+                WebAiProgressPercent = total > 0 ? Math.Clamp(Math.Round(done * 100.0 / total, 1), 2, 100) : 5;
+                WebAiStatus = total > 0 ? $"{prefix} {done} / {total} 集{(string.IsNullOrEmpty(ep) ? "" : $"（第 {ep} 集）")}" : $"{prefix}…";
+                return;
+            }
             if (type == "library-progress")
             {
                 if (payload.TryGetProperty("library", out var lib))

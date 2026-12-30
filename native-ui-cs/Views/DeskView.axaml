@@ -292,27 +292,27 @@
             <TextBlock Text="配乐策略" Classes="section-title" />
 
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="语音转录" VerticalAlignment="Center" />
+              <TextBlock Text="识别视频台词" VerticalAlignment="Center" />
               <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding Transcribe}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="语义剧情匹配" VerticalAlignment="Center" />
+              <TextBlock Text="按剧情自动选曲" VerticalAlignment="Center" />
               <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding UseSemanticModel}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="四维转场换曲" VerticalAlignment="Center" />
+              <TextBlock Text="换场自动切歌" VerticalAlignment="Center" />
               <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding ScenePriority}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="通用纯乐拦截" VerticalAlignment="Center" />
+              <TextBlock Text="只用纯音乐" VerticalAlignment="Center" />
               <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding StrictInstrumental}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="响度自适应 + 人声避让" VerticalAlignment="Center" />
-              <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding AdaptiveLoudness}" />
+              <TextBlock Text="说话自动压低音乐" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding AutoDuck}" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="智能音乐入点" VerticalAlignment="Center" />
+              <TextBlock Text="跳过前奏静音" VerticalAlignment="Center" />
               <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding SmartCueIn}" />
             </Grid>
 
@@ -322,17 +322,17 @@
                     Content="混音微调 ▾" />
 
             <StackPanel Spacing="8" IsVisible="{Binding ShowAdvancedParams}">
-              <Grid ColumnDefinitions="*,90">
-                <TextBlock Text="对白压低 (dB)" Classes="label-muted" VerticalAlignment="Center" />
-                <NumericUpDown Grid.Column="1" Value="{Binding DuckDb}" Minimum="-24" Maximum="0" Increment="1" FormatString="0" />
+              <Grid ColumnDefinitions="*,128">
+                <TextBlock Text="压低幅度 (dB)" Classes="label-muted" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1" Value="{Binding DuckDb}" Minimum="-24" Maximum="0" Increment="1" FormatString="0" HorizontalContentAlignment="Center" IsEnabled="{Binding AutoDuck}" />
               </Grid>
-              <Grid ColumnDefinitions="*,90">
+              <Grid ColumnDefinitions="*,128">
                 <TextBlock Text="淡入 / 淡出 (秒)" Classes="label-muted" VerticalAlignment="Center" />
-                <NumericUpDown Grid.Column="1" Value="{Binding FadeIn}" Minimum="0" Maximum="8" Increment="0.5" FormatString="0.0" />
+                <NumericUpDown Grid.Column="1" Value="{Binding FadeIn}" Minimum="0" Maximum="8" Increment="0.5" FormatString="0.0" HorizontalContentAlignment="Center" />
               </Grid>
-              <Grid ColumnDefinitions="*,90">
+              <Grid ColumnDefinitions="*,128">
                 <TextBlock Text="片尾定格 (秒:帧)" Classes="label-muted" VerticalAlignment="Center" />
-                <TextBox Grid.Column="1" Classes="clean" Text="{Binding FreezeTail}" />
+                <TextBox Grid.Column="1" Classes="clean" Text="{Binding FreezeTail}" HorizontalContentAlignment="Center" />
               </Grid>
             </StackPanel>
           </StackPanel>

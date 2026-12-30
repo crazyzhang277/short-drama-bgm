@@ -53,6 +53,8 @@ public partial class VideoMonitorControl : UserControl
     private bool _isScrubbing;
     private bool _suppressSlider;
     private double _durationSec;
+    private long _lastSeekTickMs;
+    private long _seekGuardUntilMs;
     private readonly DispatcherTimer _uiTimer;
 
     // Keep delegates rooted so GC never collects native callbacks
@@ -64,6 +66,11 @@ public partial class VideoMonitorControl : UserControl
     public VideoMonitorControl()
     {
         InitializeComponent();
+        // Tunnel events ensure Slider's internal Track/Thumb never swallow press/release notifications.
+        ScrubSlider.AddHandler(PointerPressedEvent, OnScrubPressed, RoutingStrategies.Tunnel);
+        ScrubSlider.AddHandler(PointerReleasedEvent, OnScrubReleased, RoutingStrategies.Tunnel);
+        ScrubSlider.PointerCaptureLost += OnScrubCaptureLost;
+
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _uiTimer.Tick += OnUiTick;
     }
@@ -100,6 +107,7 @@ public partial class VideoMonitorControl : UserControl
                 _uiTimer.Start();
                 SetPlayingState(true);
             }
+            _seekGuardUntilMs = Environment.TickCount64 + 180;
             if (_player.Length > 0)
             {
                 _player.Time = Math.Clamp(ms, 0, _player.Length);
@@ -162,6 +170,12 @@ public partial class VideoMonitorControl : UserControl
         _durationSec = 0;
         SetPlayingState(false);
         UpdateTimecode(0, 0);
+        lock (_frameLock)
+        {
+            _frameDirty = false;
+            _bitmap?.Dispose();
+            _bitmap = null;
+        }
         FrameImage.Source = null;
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -276,7 +290,7 @@ public partial class VideoMonitorControl : UserControl
         if (_player is not null && _player.Length > 0)
         {
             _durationSec = _player.Length / 1000.0;
-            if (!_isScrubbing)
+            if (!_isScrubbing && Environment.TickCount64 >= _seekGuardUntilMs)
             {
                 var cur = Math.Max(0, _player.Time / 1000.0);
                 UpdateTimecode(cur, _durationSec);
@@ -299,6 +313,10 @@ public partial class VideoMonitorControl : UserControl
                     new Vector(96, 96),
                     PixelFormat.Bgra8888,
                     AlphaFormat.Opaque);
+            }
+
+            if (!ReferenceEquals(FrameImage.Source, _bitmap))
+            {
                 FrameImage.Source = _bitmap;
             }
 
@@ -312,11 +330,13 @@ public partial class VideoMonitorControl : UserControl
     private void UpdateTimecode(double cur, double total)
     {
         TimecodeText.Text = $"{Fmt(cur)} / {Fmt(total)}";
+        bool hasMedia = total > 0.05 && !string.IsNullOrWhiteSpace(SourcePath);
+        ScrubSlider.IsEnabled = hasMedia;
         if (!_isScrubbing)
         {
             _suppressSlider = true;
             ScrubSlider.Maximum = Math.Max(1, total);
-            ScrubSlider.Value = Math.Clamp(cur, 0, ScrubSlider.Maximum);
+            ScrubSlider.Value = hasMedia ? Math.Clamp(cur, 0, total) : 0;
             _suppressSlider = false;
         }
     }
@@ -333,18 +353,56 @@ public partial class VideoMonitorControl : UserControl
     private void OnPlayPauseClick(object? sender, RoutedEventArgs e) => TogglePlayPause();
     private void OnSurfacePointerPressed(object? sender, PointerPressedEventArgs e) => TogglePlayPause();
 
-    private void OnScrubPressed(object? sender, PointerPressedEventArgs e) => _isScrubbing = true;
+    private void OnScrubPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!ScrubSlider.IsEnabled || _durationSec <= 0.05) return;
+        _isScrubbing = true;
+        // Support clicking anywhere on the track to jump immediately
+        if (ScrubSlider.Bounds.Width > 0)
+        {
+            var pos = e.GetPosition(ScrubSlider);
+            var ratio = Math.Clamp(pos.X / ScrubSlider.Bounds.Width, 0.0, 1.0);
+            var targetSec = ratio * _durationSec;
+            _suppressSlider = true;
+            ScrubSlider.Value = targetSec;
+            _suppressSlider = false;
+            TimecodeText.Text = $"{Fmt(targetSec)} / {Fmt(_durationSec)}";
+            SeekTo(targetSec);
+            _lastSeekTickMs = Environment.TickCount64;
+        }
+    }
 
     private void OnScrubReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (!_isScrubbing) return;
         _isScrubbing = false;
-        SeekTo(ScrubSlider.Value);
+        if (_durationSec > 0.05)
+        {
+            SeekTo(ScrubSlider.Value);
+        }
+    }
+
+    private void OnScrubCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (!_isScrubbing) return;
+        _isScrubbing = false;
+        if (_durationSec > 0.05)
+        {
+            SeekTo(ScrubSlider.Value);
+        }
     }
 
     private void OnScrubValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
     {
-        if (_suppressSlider || !_isScrubbing) return;
-        SeekTo(e.NewValue);
+        if (_suppressSlider || !_isScrubbing || _durationSec <= 0.05) return;
+        var targetSec = Math.Clamp(e.NewValue, 0, _durationSec);
+        TimecodeText.Text = $"{Fmt(targetSec)} / {Fmt(_durationSec)}";
+        var now = Environment.TickCount64;
+        if (now - _lastSeekTickMs >= 50)
+        {
+            _lastSeekTickMs = now;
+            SeekTo(targetSec);
+        }
     }
 
     private void OnMuteClick(object? sender, RoutedEventArgs e)
@@ -369,7 +427,15 @@ public partial class VideoMonitorControl : UserControl
 
     private void ReleaseMediaOnly()
     {
-        try { _player?.Stop(); } catch { }
+        try
+        {
+            if (_player is not null)
+            {
+                _player.Stop();
+                _player.Media = null;
+            }
+        }
+        catch { }
         try { _currentMedia?.Dispose(); } catch { }
         _currentMedia = null;
     }

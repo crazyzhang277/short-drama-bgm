@@ -26,8 +26,15 @@
     <!-- Split: Dialogue lines + Sticky Video Monitor -->
     <Grid Grid.Row="1" ColumnDefinitions="*,420" ColumnSpacing="16">
       <Border Grid.Column="0" Classes="card" Padding="0">
-        <ScrollViewer>
-          <ItemsControl ItemsSource="{Binding CurrentDetail.Transcript}" Margin="10,8">
+        <Panel>
+          <TextBlock Text="暂无字幕"
+                     FontSize="13"
+                     Foreground="{DynamicResource TextMuted}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     IsVisible="{Binding CurrentDetail.Transcript.Count, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=0, FallbackValue=True}" />
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding CurrentDetail.Transcript}" Margin="10,8">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border CornerRadius="8" Padding="12,9" Margin="0,2"
@@ -53,8 +60,9 @@
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
+            </ItemsControl>
+          </ScrollViewer>
+        </Panel>
       </Border>
 
       <controls:VideoMonitorControl x:Name="ScriptMonitor"

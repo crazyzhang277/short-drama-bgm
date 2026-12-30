@@ -16,7 +16,7 @@ public sealed class StudioConfig
     [JsonPropertyName("language")] public string Language { get; set; } = "auto";
     [JsonPropertyName("transcribe")] public bool Transcribe { get; set; } = true;
     [JsonPropertyName("mood")] public string Mood { get; set; } = "";
-    [JsonPropertyName("autoDuck")] public bool AutoDuck { get; set; } = true;
+    [JsonPropertyName("autoDuck")] public bool AutoDuck { get; set; } = false;
     [JsonPropertyName("strictInstrumental")] public bool StrictInstrumental { get; set; } = true;
     [JsonPropertyName("useSemanticModel")] public bool UseSemanticModel { get; set; } = true;
     [JsonPropertyName("adaptiveLoudness")] public bool AdaptiveLoudness { get; set; } = true;
@@ -33,12 +33,13 @@ public sealed class StudioConfig
     [JsonPropertyName("skipCompleted")] public bool SkipCompleted { get; set; } = true;
     [JsonPropertyName("minTracksPerEpisode")] public int MinTracksPerEpisode { get; set; } = 1;
     [JsonPropertyName("maxTracksPerEpisode")] public int MaxTracksPerEpisode { get; set; } = 3;
-    [JsonPropertyName("outputAudio")] public bool OutputAudio { get; set; } = true;
+    [JsonPropertyName("outputAudio")] public bool OutputAudio { get; set; } = false;
     [JsonPropertyName("outputVideo")] public bool OutputVideo { get; set; } = true;
-    [JsonPropertyName("outputTimeline")] public bool OutputTimeline { get; set; } = true;
-    [JsonPropertyName("outputTranscript")] public bool OutputTranscript { get; set; } = true;
+    [JsonPropertyName("outputTimeline")] public bool OutputTimeline { get; set; } = false;
+    [JsonPropertyName("outputTranscript")] public bool OutputTranscript { get; set; } = false;
     [JsonPropertyName("overwrite")] public bool Overwrite { get; set; } = false;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "light";
+    [JsonPropertyName("configSchemaVersion")] public int ConfigSchemaVersion { get; set; } = 3;
 }
 
 public sealed class UpdateState

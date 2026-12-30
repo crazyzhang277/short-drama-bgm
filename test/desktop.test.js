@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { checkMusicLibrary, diagnostics, episodeDetail, getInfo, inspectBatch, resolveImport, startBatch, stopBatch } = require('../desktop/backend/batch-service');
+const { checkMusicLibrary, clearCache, diagnostics, episodeDetail, exportWebAiPrompt, getCacheInfo, getInfo, inspectBatch, resolveImport, startBatch, stopBatch } = require('../desktop/backend/batch-service');
 
 test('desktop batch service reads queue and links timeline/transcript artifacts', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-desktop-service-'));
@@ -98,7 +98,8 @@ test('disabled preflight reads the queue without path checks, model statistics, 
   assert.equal(on.paths.music.status, 'available');
   assert.equal(on.model.sizeBytes, 7);
   assert.equal(on.musicGroups[0].count, 1);
-  assert.equal(probes.length, 2);
+  assert.equal(probes.filter(([, args]) => args[0] === '-version').length, 2);
+  assert.equal(probes.filter(([, args]) => args.includes('format=duration')).length, 1);
   assert.ok(stats.includes(music) && stats.includes(model) && stats.includes(root));
 });
 
@@ -274,4 +275,57 @@ test('episodeDetail and inspectBatch confine artifact paths inside output and re
 
   await assert.rejects(episodeDetail({ output, episode: '../outside/secret' }), /集数无效/);
   await assert.rejects(episodeDetail({ output, episode: '..\\outside\\secret' }), /集数无效/);
+});
+
+test('hidden cache fingerprints prevent cross-drama mixups, auto-clean on new folder, and clearCache preserves user outputs', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-cache-fp-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dramaA = path.join(root, 'dramaA');
+  const dramaB = path.join(root, 'dramaB');
+  const output = path.join(root, 'output');
+  const cacheDir = path.join(output, '.bgm-cache');
+  await Promise.all([
+    fs.mkdir(dramaA, { recursive: true }),
+    fs.mkdir(dramaB, { recursive: true }),
+    fs.mkdir(cacheDir, { recursive: true }),
+  ]);
+  const videoA = path.join(dramaA, '16.mp4');
+  const videoB = path.join(dramaB, '16.mp4');
+  await Promise.all([
+    fs.writeFile(videoA, 'drama-a-video'),
+    fs.writeFile(videoB, 'drama-b-video-different'),
+    fs.writeFile(path.join(output, '16_final.mp4'), 'keep-user-rendered-video'),
+  ]);
+  const statA = await fs.stat(videoA);
+  const fpA = `${path.resolve(videoA).toLowerCase()}|${statA.size}|${statA.mtimeMs}`;
+  await Promise.all([
+    fs.writeFile(path.join(cacheDir, '16_transcript.json'), JSON.stringify({
+      videoFingerprint: fpA,
+      segments: [{ start: 1, end: 4, text: '剧A第16集专属台词' }],
+    }), 'utf8'),
+    fs.writeFile(path.join(cacheDir, 'index.json'), JSON.stringify({
+      videosRoot: path.resolve(dramaA).toLowerCase(),
+      episodes: { '16': fpA },
+    }), 'utf8'),
+  ]);
+
+  // Same drama A hits cache cleanly
+  const promptA = await exportWebAiPrompt({ videos: dramaA, output });
+  assert.match(promptA.prompt, /剧A第16集专属台词/);
+  assert.equal((await getCacheInfo({ output })).files, 2);
+
+  // Switching to drama B (same filename 16.mp4) automatically clears stale .bgm-cache and never leaks drama A lines
+  const promptB = await exportWebAiPrompt({ videos: dramaB, output });
+  assert.doesNotMatch(promptB.prompt, /剧A第16集专属台词/);
+  assert.equal((await getCacheInfo({ output })).files, 0);
+  // User's rendered video is untouched
+  assert.equal(await fs.readFile(path.join(output, '16_final.mp4'), 'utf8'), 'keep-user-rendered-video');
+
+  // Manual clearCache wipes .bgm-cache only and preserves rendered video
+  await fs.mkdir(cacheDir, { recursive: true });
+  await fs.writeFile(path.join(cacheDir, 'temp.json'), '{}', 'utf8');
+  assert.equal((await getCacheInfo({ output })).files, 1);
+  await clearCache({ output });
+  assert.equal((await getCacheInfo({ output })).files, 0);
+  assert.equal(await fs.readFile(path.join(output, '16_final.mp4'), 'utf8'), 'keep-user-rendered-video');
 });

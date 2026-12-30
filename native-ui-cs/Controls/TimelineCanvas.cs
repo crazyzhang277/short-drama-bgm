@@ -69,6 +69,7 @@ public sealed class TimelineCanvas : Control
         Cursor = new Cursor(StandardCursorType.Hand);
     }
 
+    private bool HasTimelineData => Detail is not null && Detail.Duration > 0 && (Detail.Timeline.Count > 0 || Detail.Transcript.Count > 0);
     private double TotalDuration => Math.Max(1.0, Detail?.Duration ?? 60.0);
     private double VisibleDuration => TotalDuration / Math.Clamp(Zoom, 1.0, 6.0);
 
@@ -87,7 +88,7 @@ public sealed class TimelineCanvas : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (Detail is null) return;
+        if (!HasTimelineData) return;
         var pos = e.GetPosition(this);
         if (pos.X < LabelWidth) return;
         _dragging = true;
@@ -100,7 +101,7 @@ public sealed class TimelineCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (Detail is null) return;
+        if (!HasTimelineData) return;
         var pos = e.GetPosition(this);
         var trackW = Bounds.Width - LabelWidth - 12;
 
@@ -113,13 +114,15 @@ public sealed class TimelineCanvas : Control
         }
 
         var hovered = -1;
+        var detail = Detail;
+        if (detail is null) return;
         var bgmTop = RulerHeight + DialogueTrackH + TrackGap + 8;
         if (pos.Y >= bgmTop && pos.Y <= bgmTop + BgmTrackH && pos.X >= LabelWidth)
         {
             var t = XToTime(pos.X, trackW);
-            for (int i = 0; i < Detail.Timeline.Count; i++)
+            for (int i = 0; i < detail.Timeline.Count; i++)
             {
-                var seg = Detail.Timeline[i];
+                var seg = detail.Timeline[i];
                 if (t >= seg.Start && t <= seg.End) { hovered = i; break; }
             }
         }
@@ -153,7 +156,7 @@ public sealed class TimelineCanvas : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        if (Detail is null) return;
+        if (!HasTimelineData) return;
         var nextZoom = Math.Clamp(Zoom + (e.Delta.Y > 0 ? 0.35 : -0.35), 1.0, 6.0);
         if (Math.Abs(nextZoom - Zoom) > 0.01)
         {

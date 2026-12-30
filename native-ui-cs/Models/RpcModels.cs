@@ -223,10 +223,18 @@ public sealed class WebAiPlansResult
 {
     [JsonPropertyName("count")] public int Count { get; set; }
     [JsonPropertyName("plans")] public Dictionary<string, object>? Plans { get; set; }
+    [JsonPropertyName("formattedJson")] public string FormattedJson { get; set; } = "";
 }
 
 public sealed class ResolveImportResult
 {
     [JsonPropertyName("key")] public string Key { get; set; } = "";
+    [JsonPropertyName("path")] public string Path { get; set; } = "";
+}
+
+public sealed class CacheInfoResult
+{
+    [JsonPropertyName("bytes")] public long Bytes { get; set; }
+    [JsonPropertyName("files")] public int Files { get; set; }
     [JsonPropertyName("path")] public string Path { get; set; } = "";
 }

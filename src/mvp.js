@@ -1285,23 +1285,45 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
       if (!(await finalVideoIsValid(tempFinalVideoPath, probe.duration, options.ffprobe, options.ffmpeg, options.signal))) throw new Error('最终成片校验失败');
     }
     stage('saving');
+    const csvContent = '\uFEFF' + timelineCsv({ episode, segments: musicPlan.segments, options: { ...options, hasOriginalAudio: probe.hasAudio }, intervals, freezeTailSeconds, trackCount: musicPlan.trackCount });
     if (selectedOutputs.outputTimeline) {
-      const csv = timelineCsv({ episode, segments: musicPlan.segments, options: { ...options, hasOriginalAudio: probe.hasAudio }, intervals, freezeTailSeconds, trackCount: musicPlan.trackCount });
-      await fs.writeFile(tempTimelinePath, '\uFEFF' + csv, 'utf8');
+      await fs.writeFile(tempTimelinePath, csvContent, 'utf8');
     }
     if (selectedOutputs.outputAudio) await safeRename(tempOutputPath, outputPath);
     if (selectedOutputs.outputVideo) await safeRename(tempFinalVideoPath, finalVideoPath);
     if (selectedOutputs.outputTimeline) await safeRename(tempTimelinePath, timelinePath);
-    const saveTranscript = Boolean(selectedOutputs.outputTranscript && options.transcribe && activeTranscript);
+    const savedTranscriptObj = (options.transcribe && activeTranscript) ? {
+      source: activeTranscript.source,
+      ...(activeTranscript.language ? { language: activeTranscript.language, language_probability: activeTranscript.languageProbability } : {}),
+      segments: activeTranscript.segments,
+    } : null;
+    const saveTranscript = Boolean(selectedOutputs.outputTranscript && savedTranscriptObj);
     if (saveTranscript) {
-      const savedTranscript = {
-        source: activeTranscript.source,
-        ...(activeTranscript.language ? { language: activeTranscript.language, language_probability: activeTranscript.languageProbability } : {}),
-        segments: activeTranscript.segments,
-      };
-      await fs.writeFile(tempTranscriptOutputPath, JSON.stringify(savedTranscript, null, 2) + '\n', 'utf8');
+      await fs.writeFile(tempTranscriptOutputPath, JSON.stringify(savedTranscriptObj, null, 2) + '\n', 'utf8');
       await safeRename(tempTranscriptOutputPath, asrTranscriptPath);
     }
+    // Keep lightweight internal cache in hidden .bgm-cache/ with video fingerprint so in-app Timeline,
+    // Script, and Web AI views stay accurate without polluting the output folder or mixing different dramas.
+    try {
+      const hiddenCacheDir = path.join(outputDir, '.bgm-cache');
+      await fs.mkdir(hiddenCacheDir, { recursive: true });
+      const fp = `${path.resolve(videoPath).toLowerCase()}|${sourceStat.size}|${sourceStat.mtimeMs}`;
+      await fs.writeFile(path.join(hiddenCacheDir, `${episode}_timeline.csv`), csvContent, 'utf8');
+      if (savedTranscriptObj) {
+        await fs.writeFile(
+          path.join(hiddenCacheDir, `${episode}_transcript.json`),
+          JSON.stringify({ ...savedTranscriptObj, videoFingerprint: fp }, null, 2) + '\n',
+          'utf8',
+        );
+      }
+      const indexPath = path.join(hiddenCacheDir, 'index.json');
+      let indexData = { videosRoot: '', episodes: {} };
+      try { indexData = JSON.parse(await fs.readFile(indexPath, 'utf8')) || indexData; } catch { /* new index */ }
+      if (!indexData.episodes || typeof indexData.episodes !== 'object') indexData.episodes = {};
+      indexData.videosRoot = path.dirname(path.resolve(videoPath)).toLowerCase();
+      indexData.episodes[episode] = fp;
+      await fs.writeFile(indexPath, JSON.stringify(indexData, null, 2) + '\n', 'utf8');
+    } catch { /* internal preview cache is best-effort */ }
 
     for (const segment of musicPlan.segments) if (segment.track) state.trackUses[segment.track] = (state.trackUses[segment.track] || 0) + 1;
     const moods = musicPlan.segments.map((segment) => `${segment.detectedMood}${segment.moodSource === 'neutral-bed' ? '（叙事铺底）' : segment.moodSource === 'scene-context' ? '（场景建议）' : segment.moodSource === 'web-ai' ? '（网页AI）' : segment.moodSource?.startsWith('semantic') ? '（语义匹配）' : ''}${segment.moodFallback ? '（替代曲库：' + segment.mood + '）' : ''}`);
@@ -1522,6 +1544,7 @@ module.exports = {
   parseSceneCandidates,
   parseArgs,
   runBatch,
+  runTranscriber,
   scanMusic,
   scanVideos,
   usage,

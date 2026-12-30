@@ -414,8 +414,8 @@ async function loadStoryPlans(outputDir) {
   }
 }
 
-async function saveStoryPlans(outputDir, incomingEpisodes) {
-  const existing = await loadStoryPlans(outputDir);
+async function saveStoryPlans(outputDir, incomingEpisodes, { replace = false } = {}) {
+  const existing = replace ? {} : await loadStoryPlans(outputDir);
   const merged = { ...existing, ...incomingEpisodes };
   const target = storyPlansPath(outputDir);
   await fs.mkdir(path.dirname(target), { recursive: true });

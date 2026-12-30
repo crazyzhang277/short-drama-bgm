@@ -7,10 +7,12 @@ const readline = require('node:readline');
 
 const {
   checkMusicLibrary,
+  clearCache,
   clearWebAiPlans,
   diagnostics,
   episodeDetail,
   exportWebAiPrompt,
+  getCacheInfo,
   getInfo,
   getSharedModelsStatus,
   getWebAiPlans,
@@ -21,6 +23,7 @@ const {
   startBatch,
   stopBatch,
   stopLibraryAnalysis,
+  stopWebAiExport,
 } = require('./batch-service');
 
 const PACKAGE_JSON = require('../../package.json');
@@ -99,7 +102,11 @@ function createDispatcher(runtime, notify) {
     }),
     'batch:inspect': (params = {}) => inspectBatch({ ...params, ...runtime }),
     'models:status': (params = {}) => getSharedModelsStatus(params, runtime),
-    'webai:export-prompt': (params = {}) => exportWebAiPrompt(params, runtime),
+    'webai:export-prompt': (params = {}) =>
+      exportWebAiPrompt(params, runtime, (progress) => notify('batch:event', { type: 'webai-progress', ...progress })),
+    'webai:stop': () => stopWebAiExport(),
+    'cache:info': (params = {}) => getCacheInfo(params),
+    'cache:clear': (params = {}) => clearCache(params),
     'webai:import-plan': (params = {}) => importWebAiPlan(params),
     'webai:get-plans': (params = {}) => getWebAiPlans(params),
     'webai:clear-plans': (params = {}) => clearWebAiPlans(params),
@@ -115,6 +122,7 @@ function createDispatcher(runtime, notify) {
     shutdown: () => {
       stopBatch();
       stopLibraryAnalysis();
+      stopWebAiExport();
       return { ok: true };
     },
   };

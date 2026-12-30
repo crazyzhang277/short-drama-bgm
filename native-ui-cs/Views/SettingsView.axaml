@@ -14,26 +14,23 @@
         </Grid>
       </Border>
 
-      <!-- Output Artifacts -->
+      <!-- Output Artifacts: Clean 3-way selector + collapsible extra files -->
       <Border Classes="card">
         <StackPanel Spacing="12">
-          <TextBlock Text="输出内容" Classes="section-title" />
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="最终成片视频" VerticalAlignment="Center" />
-            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputVideo}" />
+          <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0" Text="输出内容" Classes="section-title" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="seg-group">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="seg-btn" Classes.active="{Binding IsOutputVideoOnly}" Content="成片视频"
+                        Command="{Binding SetOutputModeCommand}" CommandParameter="video" />
+                <Button Classes="seg-btn" Classes.active="{Binding IsOutputAudioOnly}" Content="纯 BGM 音频"
+                        Command="{Binding SetOutputModeCommand}" CommandParameter="audio" />
+                <Button Classes="seg-btn" Classes.active="{Binding IsOutputVideoAndAudio}" Content="成片 + 音频"
+                        Command="{Binding SetOutputModeCommand}" CommandParameter="both" />
+              </StackPanel>
+            </Border>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="独立 BGM 音轨 (WAV)" VerticalAlignment="Center" />
-            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputAudio}" />
-          </Grid>
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="时间轴表 (CSV)" VerticalAlignment="Center" />
-            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputTimeline}" />
-          </Grid>
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="语音转录字幕 (JSON)" VerticalAlignment="Center" />
-            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputTranscript}" />
-          </Grid>
+
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="跳过已完成剧集" VerticalAlignment="Center" />
             <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding SkipCompleted}" />
@@ -42,28 +39,53 @@
             <TextBlock Text="允许覆盖已有文件" VerticalAlignment="Center" />
             <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding Overwrite}" />
           </Grid>
+
+          <Button Classes="btn-ghost" HorizontalAlignment="Left" Padding="0,2"
+                  Click="OnToggleExtraOutputs"
+                  Content="另存工程文件 (CSV / JSON) ▾" />
+
+          <StackPanel Spacing="10" IsVisible="{Binding ShowExtraOutputFiles}">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="时间轴表 (CSV)" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputTimeline}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="语音转录字幕 (JSON)" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputTranscript}" />
+            </Grid>
+          </StackPanel>
         </StackPanel>
+      </Border>
+
+      <!-- Cache Management -->
+      <Border Classes="card">
+        <Grid ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+          <TextBlock Grid.Column="0" Text="临时审阅缓存" Classes="section-title" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding CacheSizeText}" Classes="mono" FontSize="12"
+                     Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,12,0" />
+          <Button Grid.Column="2" Classes="btn-secondary" Content="清理缓存" Command="{Binding ClearCacheCommand}" />
+        </Grid>
       </Border>
 
       <!-- Track & Transition Rules -->
       <Border Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="轨数与衔接" Classes="section-title" />
-          <Grid ColumnDefinitions="*,110">
+          <Grid ColumnDefinitions="*,132">
             <TextBlock Text="每集最少 BGM 首数" VerticalAlignment="Center" />
-            <NumericUpDown Grid.Column="1" Value="{Binding MinTracksPerEpisode}" Minimum="1" Maximum="10" Increment="1" FormatString="0" />
+            <NumericUpDown Grid.Column="1" Value="{Binding MinTracksPerEpisode}" Minimum="1" Maximum="10" Increment="1" FormatString="0" HorizontalContentAlignment="Center" />
           </Grid>
-          <Grid ColumnDefinitions="*,110">
+          <Grid ColumnDefinitions="*,132">
             <TextBlock Text="每集最多 BGM 首数 (0 不限)" VerticalAlignment="Center" />
-            <NumericUpDown Grid.Column="1" Value="{Binding MaxTracksPerEpisode}" Minimum="0" Maximum="15" Increment="1" FormatString="0" />
+            <NumericUpDown Grid.Column="1" Value="{Binding MaxTracksPerEpisode}" Minimum="0" Maximum="15" Increment="1" FormatString="0" HorizontalContentAlignment="Center" />
           </Grid>
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="切曲平滑交叉淡入淡出" VerticalAlignment="Center" />
             <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding TransitionFadeEnabled}" />
           </Grid>
-          <Grid ColumnDefinitions="*,110">
+          <Grid ColumnDefinitions="*,132">
             <TextBlock Text="切曲衔接时长 (秒)" VerticalAlignment="Center" />
-            <NumericUpDown Grid.Column="1" Value="{Binding TransitionFadeDuration}" Minimum="0" Maximum="5" Increment="0.1" FormatString="0.0" />
+            <NumericUpDown Grid.Column="1" Value="{Binding TransitionFadeDuration}" Minimum="0" Maximum="5" Increment="0.1" FormatString="0.0" HorizontalContentAlignment="Center" />
           </Grid>
         </StackPanel>
       </Border>

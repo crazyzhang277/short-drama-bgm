@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:conv="clr-namespace:BgmStudio.Converters"
+             xmlns:controls="clr-namespace:BgmStudio.Controls"
              x:Class="BgmStudio.Views.WebAiView"
              Classes="view-page">
   <Grid RowDefinitions="Auto,*" Margin="24,20" RowSpacing="16">
@@ -10,6 +11,9 @@
         <TextBlock Text="AI 协同" Classes="page-title" />
         <Border Classes="pill" IsVisible="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}">
           <TextBlock Text="{Binding WebAiSavedCount, StringFormat='已载入 {0} 集方案'}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
+        </Border>
+        <Border Classes="status-pill tone-danger" IsVisible="{Binding WebAiJsonHasError}">
+          <TextBlock Text="JSON 语法有误 · 未同步" />
         </Border>
       </StackPanel>
 
@@ -26,16 +30,47 @@
     <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16">
       <!-- Step 1: Export Prompt -->
       <Border Grid.Column="0" Classes="card">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto">
             <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource ActionPrimaryBg}" Margin="0,0,8,0">
               <TextBlock Text="1" Foreground="{DynamicResource ActionPrimaryFg}" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <TextBlock Grid.Column="1" Text="导出剧情包" Classes="section-title" VerticalAlignment="Center" />
-            <Button Grid.Column="2" Classes="btn-secondary" Content="生成并复制" Command="{Binding ExportWebAiPromptCommand}" />
+            <CheckBox Grid.Column="2" Content="含转场" IsChecked="{Binding WebAiIncludeScenes}" Margin="0,0,8,0" FontSize="12" VerticalAlignment="Center" />
+            <Button Grid.Column="3" Classes="btn-ghost" Content="提取台词" Margin="0,0,6,0"
+                    Command="{Binding ExtractDialogueAndExportCommand}"
+                    IsVisible="{Binding IsExportingWebAi, Converter={x:Static conv:UiConverters.InverseBool}}" />
+            <Button Grid.Column="4" Classes="btn-secondary" Content="生成并复制"
+                    Command="{Binding ExportWebAiPromptCommand}"
+                    IsVisible="{Binding IsExportingWebAi, Converter={x:Static conv:UiConverters.InverseBool}}" />
+            <Button Grid.Column="4" Classes="btn-danger" Content="停止"
+                    Command="{Binding StopWebAiExportCommand}"
+                    IsVisible="{Binding IsExportingWebAi}" />
           </Grid>
 
-          <TextBox Grid.Row="1"
+          <!-- Live Progress + Flip-Down Rotating Tips (only visible while working) -->
+          <Border Grid.Row="1" Classes="card-subtle" Padding="12,10" IsVisible="{Binding IsExportingWebAi}">
+            <StackPanel Spacing="7">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <controls:EqualizerControl IsActive="{Binding IsExportingWebAi}" BarBrush="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="{Binding WebAiStatus}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding WebAiProgressPercent, StringFormat='{}{0:F0}%'}"
+                           Classes="mono" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentBrush}"
+                           VerticalAlignment="Center" />
+              </Grid>
+              <ProgressBar Minimum="0" Maximum="100" Value="{Binding WebAiProgressPercent}"
+                           Height="5" CornerRadius="3"
+                           Foreground="{DynamicResource AccentBrush}"
+                           Background="{DynamicResource BorderSubtle}" />
+              <controls:FlipTickerText IsActive="{Binding IsExportingWebAi}" />
+            </StackPanel>
+          </Border>
+
+          <TextBox Grid.Row="2"
                    Classes="clean"
                    Text="{Binding WebAiPrompt}"
                    IsReadOnly="True"
@@ -45,7 +80,8 @@
                    FontSize="11.5"
                    Watermark="点击右上角生成，直接粘贴到 DeepSeek / 豆包 / Kimi / Gemini" />
 
-          <TextBlock Grid.Row="2" Text="{Binding WebAiStatus}" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+          <TextBlock Grid.Row="3" Text="{Binding WebAiStatus}" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                     IsVisible="{Binding IsExportingWebAi, Converter={x:Static conv:UiConverters.InverseBool}}" />
         </Grid>
       </Border>
 
@@ -69,7 +105,14 @@
                    FontSize="11.5"
                    Watermark="粘贴 AI 返回的 JSON" />
 
-          <TextBlock Grid.Row="2" Text="保存后点击右上角「按 AI 方案配乐」即可整批渲染" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+          <StackPanel Grid.Row="2">
+            <TextBlock Text="{Binding WebAiPlanFeedback}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource DangerBrush}"
+                       IsVisible="{Binding WebAiJsonHasError}" />
+            <TextBlock Text="{Binding WebAiPlanFeedback}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSecondary}"
+                       IsVisible="{Binding WebAiJsonHasError, Converter={x:Static conv:UiConverters.InverseBool}}" />
+          </StackPanel>
         </Grid>
       </Border>
     </Grid>

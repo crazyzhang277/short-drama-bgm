@@ -32,7 +32,31 @@ public sealed class ConfigStore
             {
                 var json = File.ReadAllText(_configPath);
                 var parsed = JsonSerializer.Deserialize<StudioConfig>(json, JsonOpts);
-                if (parsed is not null) return parsed;
+                if (parsed is not null)
+                {
+                    bool migrated = false;
+                    // Migrate legacy all-4-outputs default to clean video-only default once
+                    if (parsed.ConfigSchemaVersion < 2)
+                    {
+                        if (parsed.OutputVideo && parsed.OutputAudio && parsed.OutputTimeline && parsed.OutputTranscript)
+                        {
+                            parsed.OutputAudio = false;
+                            parsed.OutputTimeline = false;
+                            parsed.OutputTranscript = false;
+                        }
+                        migrated = true;
+                    }
+                    // Migrate v3: adaptive loudness stays implicit on; auto-duck defaults off
+                    if (parsed.ConfigSchemaVersion < 3)
+                    {
+                        parsed.AutoDuck = false;
+                        parsed.AdaptiveLoudness = true;
+                        parsed.ConfigSchemaVersion = 3;
+                        migrated = true;
+                    }
+                    if (migrated) Save(parsed);
+                    return parsed;
+                }
             }
         }
         catch { /* fallback to defaults */ }
