@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:BgmStudio.Converters"
+             x:Class="BgmStudio.Views.WebAiView"
+             Classes="view-page">
+  <Grid RowDefinitions="Auto,*" Margin="24,20" RowSpacing="16">
+    <!-- Header -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+        <TextBlock Text="AI 协同" Classes="page-title" />
+        <Border Classes="pill" IsVisible="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}">
+          <TextBlock Text="{Binding WebAiSavedCount, StringFormat='已载入 {0} 集方案'}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
+        </Border>
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Classes="btn-secondary" Content="清空方案" Command="{Binding ClearWebAiPlansCommand}"
+                IsVisible="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}" />
+        <Button Classes="btn-primary" Content="按 AI 方案配乐"
+                Command="{Binding StartBatchCommand}" CommandParameter="web-ai"
+                IsEnabled="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- 2-Column Clean Workflow -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16">
+      <!-- Step 1: Export Prompt -->
+      <Border Grid.Column="0" Classes="card">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+            <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource ActionPrimaryBg}" Margin="0,0,8,0">
+              <TextBlock Text="1" Foreground="{DynamicResource ActionPrimaryFg}" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Grid.Column="1" Text="导出剧情包" Classes="section-title" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="btn-secondary" Content="生成并复制" Command="{Binding ExportWebAiPromptCommand}" />
+          </Grid>
+
+          <TextBox Grid.Row="1"
+                   Classes="clean"
+                   Text="{Binding WebAiPrompt}"
+                   IsReadOnly="True"
+                   AcceptsReturn="True"
+                   TextWrapping="Wrap"
+                   FontFamily="{DynamicResource MonoFont}"
+                   FontSize="11.5"
+                   Watermark="点击右上角生成，直接粘贴到 DeepSeek / 豆包 / Kimi / Gemini" />
+
+          <TextBlock Grid.Row="2" Text="{Binding WebAiStatus}" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+        </Grid>
+      </Border>
+
+      <!-- Step 2: Paste JSON Plan -->
+      <Border Grid.Column="1" Classes="card">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+            <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" Margin="0,0,8,0">
+              <TextBlock Text="2" Foreground="#FFFFFF" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Grid.Column="1" Text="粘贴 JSON 方案" Classes="section-title" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="btn-primary" Padding="12,7" Content="校验并保存" Command="{Binding ImportWebAiPlanCommand}" />
+          </Grid>
+
+          <TextBox Grid.Row="1"
+                   Classes="clean"
+                   Text="{Binding WebAiRawJson}"
+                   AcceptsReturn="True"
+                   TextWrapping="Wrap"
+                   FontFamily="{DynamicResource MonoFont}"
+                   FontSize="11.5"
+                   Watermark="粘贴 AI 返回的 JSON" />
+
+          <TextBlock Grid.Row="2" Text="保存后点击右上角「按 AI 方案配乐」即可整批渲染" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

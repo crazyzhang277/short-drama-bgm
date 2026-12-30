@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="BgmStudio.Views.SettingsView"
+             Classes="view-page">
+  <ScrollViewer>
+    <StackPanel Margin="24,20" Spacing="16" Width="680" HorizontalAlignment="Left">
+      <TextBlock Text="设置" Classes="page-title" />
+
+      <!-- Theme Card -->
+      <Border Classes="card">
+        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+          <TextBlock Grid.Column="0" Text="暗色外观" Classes="section-title" VerticalAlignment="Center" />
+          <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding IsDarkTheme}" />
+        </Grid>
+      </Border>
+
+      <!-- Output Artifacts -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="输出内容" Classes="section-title" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="最终成片视频" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputVideo}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="独立 BGM 音轨 (WAV)" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputAudio}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="时间轴表 (CSV)" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputTimeline}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="语音转录字幕 (JSON)" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding OutputTranscript}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="跳过已完成剧集" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding SkipCompleted}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="允许覆盖已有文件" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding Overwrite}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Track & Transition Rules -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="轨数与衔接" Classes="section-title" />
+          <Grid ColumnDefinitions="*,110">
+            <TextBlock Text="每集最少 BGM 首数" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding MinTracksPerEpisode}" Minimum="1" Maximum="10" Increment="1" FormatString="0" />
+          </Grid>
+          <Grid ColumnDefinitions="*,110">
+            <TextBlock Text="每集最多 BGM 首数 (0 不限)" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding MaxTracksPerEpisode}" Minimum="0" Maximum="15" Increment="1" FormatString="0" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="切曲平滑交叉淡入淡出" VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1" Classes="compact" IsChecked="{Binding TransitionFadeEnabled}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,110">
+            <TextBlock Text="切曲衔接时长 (秒)" VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1" Value="{Binding TransitionFadeDuration}" Minimum="0" Maximum="5" Increment="0.1" FormatString="0.0" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

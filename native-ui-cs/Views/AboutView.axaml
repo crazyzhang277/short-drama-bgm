@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:BgmStudio.Converters"
+             x:Class="BgmStudio.Views.AboutView"
+             Classes="view-page">
+  <Grid>
+    <ScrollViewer>
+      <StackPanel Margin="24,20" Spacing="16" Width="680" HorizontalAlignment="Left">
+        <TextBlock Text="关于与更新" Classes="page-title" />
+
+        <!-- Version & Smooth In-App Update Card -->
+        <Border Classes="card">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+              <StackPanel Grid.Column="0" Spacing="3">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="自动配背景音乐工作台" FontSize="15.5" FontWeight="Bold" />
+                  <Border Classes="pill">
+                    <TextBlock Text="{Binding AppVersion, StringFormat='v{0}'}" Classes="mono" FontSize="11.5" />
+                  </Border>
+                </StackPanel>
+                <TextBlock Text="{Binding UpdateBadge}" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Classes="btn-secondary" Content="检查更新" Command="{Binding CheckUpdatesCommand}"
+                        IsVisible="{Binding IsDownloadingUpdate, Converter={x:Static conv:UiConverters.InverseBool}}" />
+                <Button Classes="btn-accent" Content="下载更新" Command="{Binding DownloadUpdateCommand}"
+                        IsVisible="{Binding CanDownloadUpdate}" />
+                <Button Classes="btn-danger" Content="取消下载" Command="{Binding CancelUpdateDownloadCommand}"
+                        IsVisible="{Binding IsDownloadingUpdate}" />
+                <Button Classes="btn-primary" Content="立即安装升级" Command="{Binding InstallUpdateCommand}"
+                        IsVisible="{Binding CanInstallUpdate}" />
+              </StackPanel>
+            </Grid>
+
+            <!-- Download Progress -->
+            <StackPanel Spacing="6" IsVisible="{Binding IsDownloadingUpdate}">
+              <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdatePercent}" Height="5" CornerRadius="3"
+                           Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource BorderSubtle}" />
+              <TextBlock Text="{Binding UpdateProgressText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+            </StackPanel>
+
+            <TextBlock Text="{Binding UpdateProgressText}" FontSize="12" Foreground="{DynamicResource SuccessBrush}"
+                       IsVisible="{Binding CanInstallUpdate}" />
+
+            <TextBlock Text="{Binding UpdateError}" FontSize="12" Foreground="{DynamicResource DangerBrush}"
+                       IsVisible="{Binding UpdateError, Converter={x:Static conv:UiConverters.StringNotEmpty}}" />
+
+            <!-- Release Notes -->
+            <Border Classes="card-subtle" IsVisible="{Binding UpdateReleaseNotes, Converter={x:Static conv:UiConverters.StringNotEmpty}}">
+              <TextBlock Text="{Binding UpdateReleaseNotes}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" />
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- Runtime & Models Inventory -->
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="内置离线组件" Classes="section-title" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="btn-ghost" Content="刷新" Command="{Binding RefreshModelsCommand}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Whisper 离线语音转录" />
+              <TextBlock Grid.Column="1" Text="{Binding WhisperMeta}" Classes="mono" Foreground="{DynamicResource TextSecondary}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="通用纯音乐人声检测" />
+              <TextBlock Grid.Column="1" Text="{Binding VocalMeta}" Classes="mono" Foreground="{DynamicResource TextSecondary}" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="多语种轻量句向量匹配" />
+              <TextBlock Grid.Column="1" Text="{Binding SemanticMeta}" Classes="mono" Foreground="{DynamicResource TextSecondary}" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Diagnostics & Links -->
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Classes="btn-secondary" Content="查看诊断信息" Command="{Binding OpenDiagnosticsCommand}" />
+          <Button Classes="btn-ghost" Content="打开发布页" Command="{Binding OpenReleasePageCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Diagnostics Modal Overlay -->
+    <Border Background="#80000000" IsVisible="{Binding ShowDiagnosticsModal}">
+      <Border Classes="card" Width="560" MaxHeight="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+          <TextBlock Grid.Row="0" Text="诊断信息（已脱敏）" Classes="section-title" />
+          <TextBox Grid.Row="1" Classes="clean" Text="{Binding DiagnosticsJson}" IsReadOnly="True"
+                   AcceptsReturn="True" TextWrapping="Wrap" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" />
+          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Classes="btn-secondary" Content="复制" Command="{Binding CopyDiagnosticsCommand}" />
+            <Button Classes="btn-primary" Content="关闭" Command="{Binding CloseDiagnosticsCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Border>
+  </Grid>
+</UserControl>

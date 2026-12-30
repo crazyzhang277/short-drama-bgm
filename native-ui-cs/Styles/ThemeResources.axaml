@@ -1,0 +1,189 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Override FluentTheme default #0078D4 accent globally to Precision Cobalt -->
+  <Color x:Key="SystemAccentColor">#2563EB</Color>
+  <Color x:Key="SystemAccentColorDark1">#1D4ED8</Color>
+  <Color x:Key="SystemAccentColorDark2">#1E40AF</Color>
+  <Color x:Key="SystemAccentColorLight1">#3B82F6</Color>
+  <Color x:Key="SystemAccentColorLight2">#60A5FA</Color>
+  <Color x:Key="SystemAccentColorLight3">#93C5FD</Color>
+
+  <ResourceDictionary.ThemeDictionaries>
+    <!-- Light: 博朗云母中性极简 (Braun Mica Neutral) -->
+    <ResourceDictionary x:Key="Light">
+      <Color x:Key="CanvasBgColor">#F3F4F6</Color>
+      <Color x:Key="SidebarBgColor">#ECEEF2</Color>
+      <Color x:Key="SurfaceBgColor">#FFFFFF</Color>
+      <Color x:Key="SurfaceSubtleColor">#F9FAFB</Color>
+      <Color x:Key="SurfaceHoverColor">#F3F4F6</Color>
+      <Color x:Key="BorderSubtleColor">#E5E7EB</Color>
+      <Color x:Key="BorderStrongColor">#D1D5DB</Color>
+
+      <Color x:Key="TextPrimaryColor">#111827</Color>
+      <Color x:Key="TextSecondaryColor">#6B7280</Color>
+      <Color x:Key="TextMutedColor">#9CA3AF</Color>
+
+      <Color x:Key="ActionPrimaryBgColor">#18181B</Color>
+      <Color x:Key="ActionPrimaryHoverColor">#27272A</Color>
+      <Color x:Key="ActionPrimaryFgColor">#FFFFFF</Color>
+
+      <Color x:Key="AccentColor">#2563EB</Color>
+      <Color x:Key="AccentSoftColor">#EFF6FF</Color>
+      <Color x:Key="AccentBorderColor">#BFDBFE</Color>
+
+      <Color x:Key="SuccessColor">#059669</Color>
+      <Color x:Key="SuccessSoftColor">#ECFDF5</Color>
+      <Color x:Key="WarningColor">#D97706</Color>
+      <Color x:Key="WarningSoftColor">#FFFBEB</Color>
+      <Color x:Key="DangerColor">#DC2626</Color>
+      <Color x:Key="DangerSoftColor">#FEF2F2</Color>
+
+      <Color x:Key="MonitorBgColor">#0E1014</Color>
+      <Color x:Key="NavActiveBgColor">#FFFFFF</Color>
+      <Color x:Key="NavHoverBgColor">#E5E8EE</Color>
+
+      <!-- Override harsh Fluent control borders in Light mode -->
+      <SolidColorBrush x:Key="TextControlBorderBrush" Color="#D1D5DB" />
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#9CA3AF" />
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#2563EB" />
+      <SolidColorBrush x:Key="TextControlBackground" Color="#F9FAFB" />
+      <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#D1D5DB" />
+      <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#D1D5DB" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#E5E7EB" />
+      <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#2563EB" />
+      <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
+
+      <SolidColorBrush x:Key="CanvasBg" Color="{StaticResource CanvasBgColor}" />
+      <SolidColorBrush x:Key="SidebarBg" Color="{StaticResource SidebarBgColor}" />
+      <SolidColorBrush x:Key="SurfaceBg" Color="{StaticResource SurfaceBgColor}" />
+      <SolidColorBrush x:Key="SurfaceSubtle" Color="{StaticResource SurfaceSubtleColor}" />
+      <SolidColorBrush x:Key="SurfaceHover" Color="{StaticResource SurfaceHoverColor}" />
+      <SolidColorBrush x:Key="BorderSubtle" Color="{StaticResource BorderSubtleColor}" />
+      <SolidColorBrush x:Key="BorderStrong" Color="{StaticResource BorderStrongColor}" />
+
+      <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
+      <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
+      <SolidColorBrush x:Key="TextMuted" Color="{StaticResource TextMutedColor}" />
+
+      <SolidColorBrush x:Key="ActionPrimaryBg" Color="{StaticResource ActionPrimaryBgColor}" />
+      <SolidColorBrush x:Key="ActionPrimaryHover" Color="{StaticResource ActionPrimaryHoverColor}" />
+      <SolidColorBrush x:Key="ActionPrimaryFg" Color="{StaticResource ActionPrimaryFgColor}" />
+
+      <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+      <SolidColorBrush x:Key="AccentSoft" Color="{StaticResource AccentSoftColor}" />
+      <SolidColorBrush x:Key="AccentBorder" Color="{StaticResource AccentBorderColor}" />
+
+      <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+      <SolidColorBrush x:Key="SuccessSoft" Color="{StaticResource SuccessSoftColor}" />
+      <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
+      <SolidColorBrush x:Key="WarningSoft" Color="{StaticResource WarningSoftColor}" />
+      <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
+      <SolidColorBrush x:Key="DangerSoft" Color="{StaticResource DangerSoftColor}" />
+
+      <SolidColorBrush x:Key="MonitorBg" Color="{StaticResource MonitorBgColor}" />
+      <SolidColorBrush x:Key="NavActiveBg" Color="{StaticResource NavActiveBgColor}" />
+      <SolidColorBrush x:Key="NavHoverBg" Color="{StaticResource NavHoverBgColor}" />
+    </ResourceDictionary>
+
+    <!-- Dark: 达芬奇中性石墨 (DaVinci Neutral Graphite) -->
+    <ResourceDictionary x:Key="Dark">
+      <Color x:Key="CanvasBgColor">#121316</Color>
+      <Color x:Key="SidebarBgColor">#16181C</Color>
+      <Color x:Key="SurfaceBgColor">#1C1E23</Color>
+      <Color x:Key="SurfaceSubtleColor">#17191E</Color>
+      <Color x:Key="SurfaceHoverColor">#24272E</Color>
+      <Color x:Key="BorderSubtleColor">#282C34</Color>
+      <Color x:Key="BorderStrongColor">#373C47</Color>
+
+      <Color x:Key="TextPrimaryColor">#F4F4F5</Color>
+      <Color x:Key="TextSecondaryColor">#A1A1AA</Color>
+      <Color x:Key="TextMutedColor">#71717A</Color>
+
+      <Color x:Key="ActionPrimaryBgColor">#F4F4F5</Color>
+      <Color x:Key="ActionPrimaryHoverColor">#E4E4E7</Color>
+      <Color x:Key="ActionPrimaryFgColor">#111827</Color>
+
+      <Color x:Key="AccentColor">#3B82F6</Color>
+      <Color x:Key="AccentSoftColor">#172554</Color>
+      <Color x:Key="AccentBorderColor">#1E40AF</Color>
+
+      <Color x:Key="SuccessColor">#34D399</Color>
+      <Color x:Key="SuccessSoftColor">#0A2E24</Color>
+      <Color x:Key="WarningColor">#FBBF24</Color>
+      <Color x:Key="WarningSoftColor">#332209</Color>
+      <Color x:Key="DangerColor">#F87171</Color>
+      <Color x:Key="DangerSoftColor">#381214</Color>
+
+      <Color x:Key="MonitorBgColor">#090A0D</Color>
+      <Color x:Key="NavActiveBgColor">#23262D</Color>
+
+      <!-- Override Fluent controls in Dark mode -->
+      <SolidColorBrush x:Key="TextControlBorderBrush" Color="#323741" />
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#4B5260" />
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#3B82F6" />
+      <SolidColorBrush x:Key="TextControlBackground" Color="#17191E" />
+      <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1C1E23" />
+      <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#323741" />
+      <SolidColorBrush x:Key="ComboBoxBackground" Color="#1C1E23" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#3F4552" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#262A32" />
+      <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#A1A1AA" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#3B82F6" />
+      <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
+
+      <SolidColorBrush x:Key="NavHoverBg" Color="#1E2127" />
+      <SolidColorBrush x:Key="CanvasBg" Color="{StaticResource CanvasBgColor}" />
+      <SolidColorBrush x:Key="SidebarBg" Color="{StaticResource SidebarBgColor}" />
+      <SolidColorBrush x:Key="SurfaceBg" Color="{StaticResource SurfaceBgColor}" />
+      <SolidColorBrush x:Key="SurfaceSubtle" Color="{StaticResource SurfaceSubtleColor}" />
+      <SolidColorBrush x:Key="SurfaceHover" Color="{StaticResource SurfaceHoverColor}" />
+      <SolidColorBrush x:Key="BorderSubtle" Color="{StaticResource BorderSubtleColor}" />
+      <SolidColorBrush x:Key="BorderStrong" Color="{StaticResource BorderStrongColor}" />
+
+      <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
+      <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
+      <SolidColorBrush x:Key="TextMuted" Color="{StaticResource TextMutedColor}" />
+
+      <SolidColorBrush x:Key="ActionPrimaryBg" Color="{StaticResource ActionPrimaryBgColor}" />
+      <SolidColorBrush x:Key="ActionPrimaryHover" Color="{StaticResource ActionPrimaryHoverColor}" />
+      <SolidColorBrush x:Key="ActionPrimaryFg" Color="{StaticResource ActionPrimaryFgColor}" />
+
+      <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+      <SolidColorBrush x:Key="AccentSoft" Color="{StaticResource AccentSoftColor}" />
+      <SolidColorBrush x:Key="AccentBorder" Color="{StaticResource AccentBorderColor}" />
+
+      <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+      <SolidColorBrush x:Key="SuccessSoft" Color="{StaticResource SuccessSoftColor}" />
+      <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
+      <SolidColorBrush x:Key="WarningSoft" Color="{StaticResource WarningSoftColor}" />
+      <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
+      <SolidColorBrush x:Key="DangerSoft" Color="{StaticResource DangerSoftColor}" />
+
+      <SolidColorBrush x:Key="MonitorBg" Color="{StaticResource MonitorBgColor}" />
+      <SolidColorBrush x:Key="NavActiveBg" Color="{StaticResource NavActiveBgColor}" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <FontFamily x:Key="UiFont">Microsoft YaHei UI, PingFang SC, Inter, Segoe UI, sans-serif</FontFamily>
+  <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Courier New, monospace</FontFamily>
+
+  <!-- Crisp stroke-based Lucide vector paths (rendered with Path Stroke, NOT fill-only PathIcon) -->
+  <StreamGeometry x:Key="IconDesk">M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z</StreamGeometry>
+  <StreamGeometry x:Key="IconSparkles">M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z M19 3v3 M17.5 4.5h3</StreamGeometry>
+  <StreamGeometry x:Key="IconTimeline">M3 6h18 M3 12h11 M3 18h15 M17 10l4 2.5L17 15z</StreamGeometry>
+  <StreamGeometry x:Key="IconScript">M4 6h16 M4 11h16 M4 16h11 M4 20h7</StreamGeometry>
+  <StreamGeometry x:Key="IconSettings">M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z</StreamGeometry>
+  <StreamGeometry x:Key="IconAbout">M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 16v-4 M12 8h.01</StreamGeometry>
+  <StreamGeometry x:Key="IconSun">M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M4.93 19.07l1.41-1.41 M17.66 6.34l1.41-1.41</StreamGeometry>
+  <StreamGeometry x:Key="IconMoon">M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z</StreamGeometry>
+  <StreamGeometry x:Key="IconVolume">M11 5L6 9H2v6h4l5 4V5z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14</StreamGeometry>
+  <StreamGeometry x:Key="IconVolumeMute">M11 5L6 9H2v6h4l5 4V5z M23 9l-6 6 M17 9l6 6</StreamGeometry>
+  <StreamGeometry x:Key="IconVideo">M23 7l-7 5 7 5V7z M14 5H3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z</StreamGeometry>
+  <!-- Solid fill icons -->
+  <StreamGeometry x:Key="IconPlay">M6 4l14 8-14 8V4z</StreamGeometry>
+  <StreamGeometry x:Key="IconPause">M6 4h4v16H6z M14 4h4v16h-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconStop">M6 6h12v12H6z</StreamGeometry>
+</ResourceDictionary>

@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BgmStudio.Controls"
+             xmlns:conv="clr-namespace:BgmStudio.Converters"
+             x:Class="BgmStudio.Views.ScriptView"
+             Classes="view-page">
+  <Grid RowDefinitions="Auto,*" Margin="24,20" RowSpacing="14">
+    <!-- Top bar -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,240,*,Auto" ColumnSpacing="12" VerticalAlignment="Center">
+      <TextBlock Grid.Column="0" Text="对白本" Classes="page-title" VerticalAlignment="Center" />
+      <ComboBox Grid.Column="1"
+                ItemsSource="{Binding Episodes}"
+                SelectedItem="{Binding SelectedEpisode}"
+                HorizontalAlignment="Stretch"
+                PlaceholderText="选择剧集">
+        <ComboBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Episode}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button Grid.Column="3" Classes="btn-secondary" Content="转到时间轴"
+              Command="{Binding NavigateCommand}" CommandParameter="2" />
+    </Grid>
+
+    <!-- Split: Dialogue lines + Sticky Video Monitor -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,420" ColumnSpacing="16">
+      <Border Grid.Column="0" Classes="card" Padding="0">
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding CurrentDetail.Transcript}" Margin="10,8">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border CornerRadius="8" Padding="12,9" Margin="0,2"
+                        Background="Transparent"
+                        BorderBrush="Transparent"
+                        BorderThickness="1"
+                        PointerPressed="OnLinePressed"
+                        Cursor="Hand">
+                  <Border.Styles>
+                    <Style Selector="Border:pointerover">
+                      <Setter Property="Background" Value="{DynamicResource SurfaceSubtle}" />
+                      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
+                    </Style>
+                  </Border.Styles>
+                  <Grid ColumnDefinitions="64,*">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Start, Converter={x:Static conv:UiConverters.FormatSec}}"
+                               Classes="mono" FontSize="12"
+                               Foreground="{DynamicResource AccentBrush}"
+                               VerticalAlignment="Top" Margin="0,1,0,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="13.5" TextWrapping="Wrap" LineHeight="20" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+
+      <controls:VideoMonitorControl x:Name="ScriptMonitor"
+                                    Grid.Column="1"
+                                    SourcePath="{Binding ScriptVideoSource}"
+                                    MediaService="{Binding Media}" />
+    </Grid>
+  </Grid>
+</UserControl>

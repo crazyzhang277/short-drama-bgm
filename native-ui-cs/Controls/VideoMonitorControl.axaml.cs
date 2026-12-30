@@ -1,0 +1,404 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using BgmStudio.Services;
+using LibVLCSharp.Shared;
+
+namespace BgmStudio.Controls;
+
+public partial class VideoMonitorControl : UserControl
+{
+    public static readonly StyledProperty<string?> SourcePathProperty =
+        AvaloniaProperty.Register<VideoMonitorControl, string?>(nameof(SourcePath));
+
+    public static readonly StyledProperty<MediaService?> MediaServiceProperty =
+        AvaloniaProperty.Register<VideoMonitorControl, MediaService?>(nameof(MediaService));
+
+    public string? SourcePath
+    {
+        get => GetValue(SourcePathProperty);
+        set => SetValue(SourcePathProperty, value);
+    }
+
+    public MediaService? MediaService
+    {
+        get => GetValue(MediaServiceProperty);
+        set => SetValue(MediaServiceProperty, value);
+    }
+
+    public event Action<double>? TimeChanged;
+
+    private MediaPlayer? _player;
+    private Media? _currentMedia;
+    private WriteableBitmap? _bitmap;
+    private IntPtr _bufferPtr = IntPtr.Zero;
+    private int _videoW;
+    private int _videoH;
+    private uint _pitch;
+    private readonly object _frameLock = new();
+    private volatile bool _frameDirty;
+    private bool _isPlaying;
+    private bool _mediaLoaded;
+    private bool _isMuted;
+    private bool _isScrubbing;
+    private bool _suppressSlider;
+    private double _durationSec;
+    private readonly DispatcherTimer _uiTimer;
+
+    // Keep delegates rooted so GC never collects native callbacks
+    private MediaPlayer.LibVLCVideoFormatCb? _formatCb;
+    private MediaPlayer.LibVLCVideoLockCb? _lockCb;
+    private MediaPlayer.LibVLCVideoUnlockCb? _unlockCb;
+    private MediaPlayer.LibVLCVideoDisplayCb? _displayCb;
+
+    public VideoMonitorControl()
+    {
+        InitializeComponent();
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _uiTimer.Tick += OnUiTick;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == SourcePathProperty || change.Property == MediaServiceProperty)
+        {
+            LoadSource(SourcePath);
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _uiTimer.Stop();
+        ReleasePlayer();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    public void SeekTo(double seconds)
+    {
+        if (string.IsNullOrWhiteSpace(SourcePath) || !File.Exists(SourcePath)) return;
+        EnsureLoadedForPlayback();
+        if (_player is null) return;
+        var ms = (long)(Math.Max(0, seconds) * 1000.0);
+        try
+        {
+            if (!_mediaLoaded)
+            {
+                PlaceholderPanel.IsVisible = false;
+                _player.Play();
+                _mediaLoaded = true;
+                _uiTimer.Start();
+                SetPlayingState(true);
+            }
+            if (_player.Length > 0)
+            {
+                _player.Time = Math.Clamp(ms, 0, _player.Length);
+            }
+            else if (_durationSec > 0)
+            {
+                _player.Position = (float)Math.Clamp(seconds / _durationSec, 0, 1);
+            }
+            UpdateTimecode(seconds, _durationSec);
+        }
+        catch { /* ignore transient seek error */ }
+    }
+
+    public void TogglePlayPause()
+    {
+        if (string.IsNullOrWhiteSpace(SourcePath) || !File.Exists(SourcePath)) return;
+        EnsureLoadedForPlayback();
+        if (_player is null) return;
+
+        try
+        {
+            if (_isPlaying || _player.IsPlaying)
+            {
+                _player.SetPause(true);
+                SetPlayingState(false);
+            }
+            else
+            {
+                PlaceholderPanel.IsVisible = false;
+                if (_player.State == VLCState.Paused)
+                {
+                    _player.SetPause(false);
+                }
+                else
+                {
+                    if (_player.State == VLCState.Ended) _player.Stop();
+                    _player.Play();
+                }
+                _mediaLoaded = true;
+                _player.Mute = _isMuted;
+                _uiTimer.Start();
+                SetPlayingState(true);
+            }
+        }
+        catch { /* ignore */ }
+    }
+
+    public void StepSeconds(double delta)
+    {
+        if (_player is null) return;
+        var current = Math.Max(0, _player.Time / 1000.0);
+        SeekTo(Math.Clamp(current + delta, 0, Math.Max(0.1, _durationSec)));
+    }
+
+    private void LoadSource(string? path)
+    {
+        _uiTimer.Stop();
+        ReleaseMediaOnly();
+        _mediaLoaded = false;
+        _durationSec = 0;
+        SetPlayingState(false);
+        UpdateTimecode(0, 0);
+        FrameImage.Source = null;
+
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            PlaceholderPanel.IsVisible = true;
+            PlaceholderText.Text = string.IsNullOrWhiteSpace(path) ? "选择剧集预览" : "成片未生成";
+            return;
+        }
+
+        // Never auto-play on drop/switch; wait for explicit Play click or dialogue/timeline seek.
+        PlaceholderPanel.IsVisible = true;
+        PlaceholderText.Text = $"已就绪 · 点击播放（{Path.GetFileName(path)}）";
+    }
+
+    private void EnsureLoadedForPlayback()
+    {
+        if (_currentMedia is not null && _player is not null) return;
+        var path = SourcePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+
+        var vlc = MediaService?.EnsureLibVlc();
+        if (vlc is null)
+        {
+            PlaceholderPanel.IsVisible = true;
+            PlaceholderText.Text = "内置播放器不可用，可点击外部播放";
+            return;
+        }
+
+        EnsurePlayer(vlc);
+        if (_player is null) return;
+
+        _currentMedia = new Media(vlc, new Uri(path));
+        _player.Media = _currentMedia;
+        _player.Mute = _isMuted;
+    }
+
+    private void EnsurePlayer(LibVLC vlc)
+    {
+        if (_player is not null) return;
+
+        _player = new MediaPlayer(vlc);
+        _formatCb = OnVideoFormat;
+        _lockCb = OnVideoLock;
+        _unlockCb = OnVideoUnlock;
+        _displayCb = OnVideoDisplay;
+
+        _player.SetVideoFormatCallbacks(_formatCb, null);
+        _player.SetVideoCallbacks(_lockCb, _unlockCb, _displayCb);
+        _player.Playing += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(true));
+        _player.Paused += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(false));
+        _player.Stopped += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(false));
+        _player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(false));
+    }
+
+    private uint OnVideoFormat(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
+    {
+        // Request RV32 (BGRA8888) scaled down if > 960px on long edge for smooth 60fps UI blitting
+        Marshal.Copy(new[] { (byte)'R', (byte)'V', (byte)'3', (byte)'2' }, 0, chroma, 4);
+
+        uint w = Math.Max(16, width);
+        uint h = Math.Max(16, height);
+        const uint maxEdge = 960;
+        if (w > maxEdge || h > maxEdge)
+        {
+            double scale = maxEdge / (double)Math.Max(w, h);
+            w = Math.Max(16, (uint)(w * scale) & ~3u);
+            h = Math.Max(16, (uint)(h * scale) & ~1u);
+        }
+
+        width = w;
+        height = h;
+        pitches = w * 4;
+        lines = h;
+
+        lock (_frameLock)
+        {
+            FreeNativeBuffer();
+            _videoW = (int)w;
+            _videoH = (int)h;
+            _pitch = pitches;
+            _bufferPtr = Marshal.AllocHGlobal((int)(pitches * h));
+        }
+
+        return 1;
+    }
+
+    private IntPtr OnVideoLock(IntPtr opaque, IntPtr planes)
+    {
+        lock (_frameLock)
+        {
+            if (_bufferPtr != IntPtr.Zero)
+                Marshal.WriteIntPtr(planes, _bufferPtr);
+            return _bufferPtr;
+        }
+    }
+
+    private void OnVideoUnlock(IntPtr opaque, IntPtr picture, IntPtr planes) { }
+
+    private void OnVideoDisplay(IntPtr opaque, IntPtr picture)
+    {
+        _frameDirty = true;
+    }
+
+    private void OnUiTick(object? sender, EventArgs e)
+    {
+        if (_frameDirty)
+        {
+            _frameDirty = false;
+            BlitLatestFrame();
+        }
+
+        if (_player is not null && _player.Length > 0)
+        {
+            _durationSec = _player.Length / 1000.0;
+            if (!_isScrubbing)
+            {
+                var cur = Math.Max(0, _player.Time / 1000.0);
+                UpdateTimecode(cur, _durationSec);
+                TimeChanged?.Invoke(cur);
+            }
+        }
+    }
+
+    private unsafe void BlitLatestFrame()
+    {
+        lock (_frameLock)
+        {
+            if (_bufferPtr == IntPtr.Zero || _videoW <= 0 || _videoH <= 0) return;
+
+            if (_bitmap is null || _bitmap.PixelSize.Width != _videoW || _bitmap.PixelSize.Height != _videoH)
+            {
+                _bitmap?.Dispose();
+                _bitmap = new WriteableBitmap(
+                    new PixelSize(_videoW, _videoH),
+                    new Vector(96, 96),
+                    PixelFormat.Bgra8888,
+                    AlphaFormat.Opaque);
+                FrameImage.Source = _bitmap;
+            }
+
+            using var fb = _bitmap.Lock();
+            var bytes = (long)_pitch * _videoH;
+            Buffer.MemoryCopy((void*)_bufferPtr, (void*)fb.Address, bytes, bytes);
+        }
+        FrameImage.InvalidateVisual();
+    }
+
+    private void UpdateTimecode(double cur, double total)
+    {
+        TimecodeText.Text = $"{Fmt(cur)} / {Fmt(total)}";
+        if (!_isScrubbing)
+        {
+            _suppressSlider = true;
+            ScrubSlider.Maximum = Math.Max(1, total);
+            ScrubSlider.Value = Math.Clamp(cur, 0, ScrubSlider.Maximum);
+            _suppressSlider = false;
+        }
+    }
+
+    private void SetPlayingState(bool playing)
+    {
+        _isPlaying = playing;
+        if (this.TryFindResource(playing ? "IconPause" : "IconPlay", out var res) && res is Geometry g)
+        {
+            PlayPauseIcon.Data = g;
+        }
+    }
+
+    private void OnPlayPauseClick(object? sender, RoutedEventArgs e) => TogglePlayPause();
+    private void OnSurfacePointerPressed(object? sender, PointerPressedEventArgs e) => TogglePlayPause();
+
+    private void OnScrubPressed(object? sender, PointerPressedEventArgs e) => _isScrubbing = true;
+
+    private void OnScrubReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _isScrubbing = false;
+        SeekTo(ScrubSlider.Value);
+    }
+
+    private void OnScrubValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_suppressSlider || !_isScrubbing) return;
+        SeekTo(e.NewValue);
+    }
+
+    private void OnMuteClick(object? sender, RoutedEventArgs e)
+    {
+        _isMuted = !_isMuted;
+        if (_player is not null) _player.Mute = _isMuted;
+        if (this.TryFindResource(_isMuted ? "IconVolumeMute" : "IconVolume", out var res) && res is Geometry g)
+        {
+            MuteIcon.Data = g;
+        }
+    }
+
+    private void OnOpenExternalClick(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(SourcePath) || !File.Exists(SourcePath)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(SourcePath) { UseShellExecute = true });
+        }
+        catch { /* ignore */ }
+    }
+
+    private void ReleaseMediaOnly()
+    {
+        try { _player?.Stop(); } catch { }
+        try { _currentMedia?.Dispose(); } catch { }
+        _currentMedia = null;
+    }
+
+    private void ReleasePlayer()
+    {
+        ReleaseMediaOnly();
+        try { _player?.Dispose(); } catch { }
+        _player = null;
+        lock (_frameLock)
+        {
+            FreeNativeBuffer();
+        }
+        _bitmap?.Dispose();
+        _bitmap = null;
+    }
+
+    private void FreeNativeBuffer()
+    {
+        if (_bufferPtr != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(_bufferPtr);
+            _bufferPtr = IntPtr.Zero;
+        }
+    }
+
+    private static string Fmt(double s)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, s));
+        return ts.TotalHours >= 1 ? ts.ToString(@"hh\:mm\:ss") : ts.ToString(@"mm\:ss");
+    }
+}

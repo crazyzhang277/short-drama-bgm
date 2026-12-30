@@ -4,13 +4,18 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { filterLibrary, readLibrary, writeLibrary, ANALYSIS_VERSION, ANALYSIS_SETTINGS, MODEL_SHA256 } = require('./music-library');
+const { filterLibrary, readLibrary, writeLibrary, getVocalModelStatus, ANALYSIS_VERSION, ANALYSIS_SETTINGS, MODEL_SHA256, UNIVERSAL_VOCAL_VERSION, RMVPE_SHA256 } = require('./music-library');
+const { scanMusicRecursive, loadCatalogMetadata, findMoodFolder, findCompatibleFolders, scoreTrackCandidate, isOptInSpecialFolder } = require('./music-catalog');
+const { parseSceneCandidates, detectMultiModalScenes } = require('./scene-detector');
+const { sanitizeTextForCues, extractAudioProsody, summarizeProsodyRange, classifySceneBlock, loadStoryPlans, SUBCAT_TO_LEGACY_MOOD } = require('./story-planner');
+const { getSharedSemanticClient, closeSharedSemanticClient, SUBCATEGORY_PROTOTYPES } = require('./semantic-matcher');
+const { safeRename, measureDialogueLoudness, computeAdaptiveBgmLufs, mergeDuckIntervals, buildProMultiTrackFilter, buildSafeFinalMixFilter } = require('./audio-mixer');
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v']);
 const AUDIO_EXTENSIONS = new Set(['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus']);
 const DEFAULT_MOOD = '默认';
 const STATE_VERSION = 14;
-const PLANNING_VERSION = 'local-context-music-v6';
+const PLANNING_VERSION = 'multimodal-semantic-v7';
 
 const MOOD_RULES = [
   { mood: '紧张', words: ['危险', '追杀', '逃跑', '快跑', '小心', '冲突', '打架', '绑架', '枪', '杀', '来不及', '怎么办', '救命', '别过来', 'danger', 'chase', 'run away', 'hurry', 'hurry up', 'careful', 'kidnap', 'kidnapped', 'gun', 'kill', 'killed', 'fight', 'fighting', "we're running out of time", 'what do we do', "don't come", "i'm scared", "i'm afraid", 'please help', 'help me', 'get out of here', 'we have to go', "they're coming", "we're trapped"] },
@@ -127,27 +132,7 @@ async function scanVideos(inputPath) {
 }
 
 async function scanMusic(musicDir) {
-  const stat = await fs.stat(musicDir);
-  if (!stat.isDirectory()) throw new Error('BGM 参数必须是目录: ' + musicDir);
-
-  const groups = new Map();
-  const rootEntries = await fs.readdir(musicDir, { withFileTypes: true });
-  const rootTracks = rootEntries
-    .filter((entry) => entry.isFile() && AUDIO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()))
-    .map((entry) => path.join(musicDir, entry.name));
-  if (rootTracks.length) groups.set(DEFAULT_MOOD, rootTracks);
-
-  for (const entry of rootEntries.filter((item) => item.isDirectory())) {
-    const moodDir = path.join(musicDir, entry.name);
-    const tracks = (await fs.readdir(moodDir, { withFileTypes: true }))
-      .filter((item) => item.isFile() && AUDIO_EXTENSIONS.has(path.extname(item.name).toLowerCase()))
-      .map((item) => path.join(moodDir, item.name));
-    if (tracks.length) groups.set(entry.name, [...(groups.get(entry.name) || []), ...tracks]);
-  }
-
-  for (const tracks of groups.values()) tracks.sort((a, b) => naturalCompare(path.basename(a), path.basename(b)));
-  if (!groups.size) throw new Error('BGM 目录没有找到音频文件: ' + musicDir);
-  return groups;
+  return scanMusicRecursive(musicDir);
 }
 async function runProcess(command, args, { cwd, signal } = {}) {
   return new Promise((resolve, reject) => {
@@ -337,41 +322,12 @@ function mergeIntervals(segments, duration, padding = 0.12) {
   return merged;
 }
 
-function findMoodFolder(mood, groups) {
-  const wanted = normalizeMood(mood);
-  if (!wanted) return null;
-  const names = [...groups.keys()];
-  const exact = names.find((name) => normalizeMood(name) === wanted);
-  if (exact) return exact;
-
-  const aliases = {
-    紧张: ['紧张', '激烈', '冲突'],
-    愤怒: ['愤怒', '压迫', '反派'],
-    悬疑: ['悬疑', '忧郁', '阴暗', '神秘'],
-    爽感: ['爽感', '爽', '打脸', '酷感', '放克'],
-    欢快: ['欢快', '活泼', '轻松'],
-    浪漫: ['浪漫', '爱情', '温柔'],
-    励志: ['励志', '成长', '希望'],
-    伤感: ['伤感', '悲伤', '悲情', '失落', '离别'],
-    温情: ['温情', '治愈', '平静', '陪伴', '温柔'],
-    平静: ['平静', '默认', 'default', '治愈'],
-    默认: ['默认', 'default', '平静', '治愈'],
-  };
-  const candidates = [mood, ...(aliases[mood] || [])].map(normalizeMood).filter(Boolean);
-  for (const candidate of candidates) {
-    const match = names.find((name) => normalizeMood(name).includes(candidate));
-    if (match) return match;
-  }
-  return null;
-}
-
 const NEGATION_PATTERN = /(?:(?:不|没|未|别|无|不是|从不|从没)(?:再|会|想|要|觉得|那么|很|真的|感到|是|有){0,3}|(?:\bnever|\bnot|\bno|n't)(?:\s+[a-z]+){0,3})\s*$/i;
 const WEAK_ENGLISH_CUES = new Set(['mom', 'mother', 'dad', 'father', 'family', 'wife', 'husband', 'love', 'loves', 'wedding', 'marry', 'married', 'happy', 'sad', 'sorry', 'thank', 'thanks', 'care', 'home', 'careful', 'danger', 'fight', 'fighting', 'monitor', 'follow', 'finally', 'hope', 'support', '爱', '喜欢', '婚礼', '妈妈', '爸爸', '家人', '小心']);
 MOOD_RULES.find((rule) => rule.mood === '浪漫').words.push('我爱你', '我们一直相爱', '我们结婚吧', 'i love my husband', 'i love my wife');
 MOOD_RULES.find((rule) => rule.mood === '愤怒').words.push('back off', 'made enough of a scene', 'take her side', 'take his side', "don't even trust me", 'stop going after', 'are you tracking me', 'stop making a scene', 'force an answer', 'spread lies');
 for (const cue of ["i'm afraid", 'leave', 'left', 'cry', 'crying', 'tears', 'fun', 'grandmother', 'grandpa', 'dare', 'get out', 'apologize', 'apology', 'help me']) WEAK_ENGLISH_CUES.add(cue);
 
-// shortcut: dialogue and scene continuity cannot read acting or irony; use multimodal semantics when those errors dominate.
 const STRONG_MOOD_CUES = {
   紧张: [/\b(?:call (?:911|the police|an ambulance)|(?:i'm|i am|we're|we are) (?:really |so |very )?scared|(?:i'm|i am) afraid(?!\s+(?:so|not|that|to)\b)|(?:we're|we are) trapped|help me(?=[!.?]|$)|what if (?:they|he|she) (?:take|takes|hurt|hurts|kill|kills)|who put you up to this)\b/g, /救命|快跑|别过来|我(?:真的|很|好)?害怕/g],
   愤怒: [/\b(?:how dare you|you have no right|(?:i've|i have) had enough|(?:don't|do not) (?:you )?dare|you (?:dared|dare) to|one more (?:step|word)|get out of my way)\b/g,
@@ -420,7 +376,7 @@ const CONTEXT_MOOD_CUES = {
 for (const [mood, patterns] of Object.entries(CONTEXT_MOOD_CUES)) STRONG_MOOD_CUES[mood].push(...patterns);
 
 function moodWordHits(text, rule) {
-  const searchableText = String(text || '').toLowerCase().replace(/[’‘]/g, "'");
+  const searchableText = sanitizeTextForCues(text).toLowerCase();
   return rule.words.filter((word) => {
     const keyword = word.toLowerCase();
     const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ +/g, '\\s+');
@@ -462,16 +418,30 @@ function inferMood(transcript, groups, override) {
   return { mood: fallback, detectedMood: '平静', moodSource: 'neutral-bed', review: true, reason: '配乐建议: 平静；对白未提供明确情绪线索，采用低强度叙事铺底（低置信度），待试听' };
 }
 
-function chooseTrack(groups, mood, trackUses, episodeTracks, metadata = new Map(), changeTrack = false, previousTrack = null) {
-  const preferred = (groups.get(mood) || groups.get(findMoodFolder(DEFAULT_MOOD, groups)) || []).filter((track) => track !== previousTrack);
+function chooseTrack(groups, mood, trackUses, episodeTracks, metadata = new Map(), changeTrack = false, previousTrack = null, context = {}) {
+  const compatibleFolders = context.allowCompatible ? findCompatibleFolders(mood, groups) : [];
+  const primaryPool = (groups.get(mood) || []).filter((track) => track !== previousTrack);
+  const compatPool = compatibleFolders.slice(1).flatMap((folder) => groups.get(folder) || []).filter((track) => track !== previousTrack);
+  const defaultFolder = findMoodFolder(DEFAULT_MOOD, groups);
+  const defaultPool = (groups.get(defaultFolder) || []).filter((track) => track !== previousTrack);
+  const preferred = primaryPool.length ? primaryPool : compatPool.length ? compatPool : defaultPool;
   const unused = preferred.filter((track) => !episodeTracks.has(track));
-  const neutral = changeTrack ? (groups.get(findMoodFolder(DEFAULT_MOOD, groups)) || []).filter((track) => track !== previousTrack) : [];
+  const neutral = changeTrack ? (compatPool.length ? compatPool : defaultPool) : [];
   const unusedNeutral = neutral.filter((track) => !episodeTracks.has(track));
   const candidates = unused.length ? unused : unusedNeutral.length ? unusedNeutral : preferred.length ? preferred : neutral;
   if (!candidates.length) return null;
-  const intensity = /紧张|愤怒|冲突|爽感/.test(mood) ? 3 : /浪漫|欢快|励志/.test(mood) ? 2 : 1;
+
+  const targetIntensity = context.targetIntensity || (/紧张|愤怒|冲突|爽感|02a|02b|03a|03b|04/.test(mood) ? 3 : /浪漫|欢快|励志|05|08|01b|06a/.test(mood) ? 2 : 1);
+  const useMultiFactor = Boolean(context.catalogProfiles?.size || context.semanticTrackScores?.size || context.visualTone);
+  if (useMultiFactor) {
+    return [...candidates].sort((a, b) => {
+      const scoreDiff = scoreTrackCandidate(b, { ...context, mood, targetIntensity, metadata, trackUses }) -
+        scoreTrackCandidate(a, { ...context, mood, targetIntensity, metadata, trackUses });
+      return scoreDiff || naturalCompare(path.basename(a), path.basename(b));
+    })[0];
+  }
   return [...candidates].sort((a, b) => {
-    const intensityDifference = Math.abs((metadata.get(a)?.intensity || 2) - intensity) - Math.abs((metadata.get(b)?.intensity || 2) - intensity);
+    const intensityDifference = Math.abs((metadata.get(a)?.intensity || 2) - targetIntensity) - Math.abs((metadata.get(b)?.intensity || 2) - targetIntensity);
     const useDiff = (trackUses.get(a) || 0) - (trackUses.get(b) || 0);
     return intensityDifference || useDiff || naturalCompare(path.basename(a), path.basename(b));
   })[0];
@@ -554,7 +524,8 @@ function buildMusicPlan({ duration, transcript, groups, options, trackUses, scen
   const episodeTracks = new Set();
   const baseMood = inferMood(transcript, groups, options.mood);
   const rawSegments = transcript?.segments || [];
-  const strongCuts = sceneCuts.filter((cut) => cut.score >= 30 || cut.kind === 'black');
+  const isRequiredCut = (cut) => Boolean(cut.sceneTransition || cut.score >= 30 || cut.kind === 'black');
+  const strongCuts = sceneCuts.filter(isRequiredCut);
   const classified = rawSegments.flatMap(splitTranscriptSegment).map((segment) => options.mood
     ? { ...segment, mood: baseMood.detectedMood, hits: [] }
     : { ...segment, ...classifyMoodText(segment.text) });
@@ -598,11 +569,10 @@ function buildMusicPlan({ duration, transcript, groups, options, trackUses, scen
       candidates.push({ boundary: expiry, neutralReset: true, reason: '独立短句后长时间无后续对白，转为低强度叙事铺底，待试听', score: 0.25 });
     }
   }
-  // shortcut: visual scores cannot understand locations; replace with scene semantics when false cuts matter.
   if (scenePriority) for (const cut of sceneCuts) {
-    if (cut.score < 30 && cut.kind !== 'black') continue;
+    if (!isRequiredCut(cut)) continue;
     candidates.push({ boundary: cut.time, sceneTime: cut.time, sceneChange: true, changeTrack: true,
-      reason: '转场必换曲：检测到场景变化，即使情绪相同也更换曲目，待试听', score: cut.score / 10 });
+      reason: `转场必换曲：检测到场景变化${cut.transitionEvidence ? '（' + cut.transitionEvidence + '）' : ''}，更换曲目`, score: Math.max(cut.score / 10, (cut.novelty || 0) * 10) });
   }
   if (!options.mood) for (let index = 1; index < rawSegments.length; index += 1) {
     const pauseStart = rawSegments[index - 1].end;
@@ -692,26 +662,80 @@ function buildMusicPlan({ duration, transcript, groups, options, trackUses, scen
     sections.push({ start, end, mood, moodSource, contextHits, transition });
   }
   const segments = [];
-  for (const section of sections) {
-    const { start, end, mood: detectedMood, moodSource, contextHits, transition } = section;
+  const hasFineCatalog = [...groups.keys()].some((name) => /^\d{2}[a-z]_/.test(name));
+  const semanticSections = options.semanticContext?.sections || null;
+  for (let secIndex = 0; secIndex < sections.length; secIndex += 1) {
+    const section = sections[secIndex];
+    let { start, end, mood: detectedMood, moodSource, contextHits, transition } = section;
+    let targetIntensity = null;
+    let plotKeywords = '';
+    const visualTone = options.semanticContext?.summarizeRange?.(start, end)?.visualTone || null;
+    const speechRatio = options.semanticContext?.prosodyForRange?.(start, end)?.speechRatio ?? 0.5;
+    let semanticTrackScores = null;
+    let semanticOverrideReason = '';
+
+    if (!options.mood && semanticSections?.[secIndex]) {
+      const sem = semanticSections[secIndex];
+      semanticTrackScores = sem.trackScores || null;
+      plotKeywords = sem.text || '';
+      if (sem.decision && (moodSource === 'neutral-bed' || hasFineCatalog || sem.decision.confidence === 'high')) {
+        detectedMood = sem.decision.detectedMood;
+        moodSource = sem.decision.moodSource;
+        targetIntensity = sem.decision.intensity;
+        contextHits = sem.decision.hits?.length ? sem.decision.hits : contextHits;
+        if (sem.decision.semanticScore !== null) {
+          semanticOverrideReason = `语义+多模态匹配(${sem.decision.semanticScore.toFixed(2)})`;
+        }
+      }
+    }
+
     const targetMood = findMoodFolder(detectedMood, groups);
     const mood = targetMood || findMoodFolder(DEFAULT_MOOD, groups);
     const previous = segments.at(-1);
-    const track = chooseTrack(groups, mood, trackUses, episodeTracks, options.trackMetadata, transition?.changeTrack || episodeTracks.size < requestedMinimum, transition?.required ? previous?.track : null);
+    const track = chooseTrack(
+      groups,
+      mood,
+      trackUses,
+      episodeTracks,
+      options.trackMetadata,
+      transition?.changeTrack || episodeTracks.size < requestedMinimum,
+      transition?.required ? previous?.track : null,
+      {
+        allowCompatible: hasFineCatalog,
+        targetIntensity,
+        speechRatio,
+        visualTone,
+        plotKeywords,
+        semanticTrackScores,
+        catalogProfiles: options.catalogProfiles,
+        recentTracks: options.recentTracks,
+      },
+    );
     if (transition?.required && (!track || track === previous?.track)) throw new Error(`${formatNumber(start)} 秒处必须换曲，但没有另一首匹配情绪或兼容中性的合格曲目；请补充或确认曲目后重试。`);
     const metadata = options.trackMetadata?.get(track);
     const musicMood = track ? [...groups].find(([, tracks]) => tracks.includes(track))?.[0] : null;
     const compatibleFallback = track && !(groups.get(mood) || []).includes(track);
-    const evidence = moodRuns.filter((run) => run.mood === detectedMood && Math.min(run.end, end) > Math.max(run.start, start));
-    const review = Boolean(transition?.changeTrack) || !targetMood || !evidence.length || end - Math.max(...evidence.map((run) => run.end)) > 12 || compatibleFallback || !track;
-    const reason = [start > 0 ? boundaries.find((item) => Math.abs(item.boundary - start) < 0.001)?.reason : '',
-      sectionReason(classified, start, end, options, detectedMood, moodSource, contextHits), detectedMood && !targetMood ? `建议为${detectedMood}，目标目录无可用曲目，${mood ? '回退到' + mood : '留白'}` : '',
-      compatibleFallback ? '目标情绪曲目不足，使用兼容中性曲目' : '',
-      !track ? '无匹配音乐，留白待检查' : review ? '自动配乐建议与切点待试听复核' : ''].filter(Boolean).join('；');
+    const evidence = moodRuns.filter((run) => run.mood === detectedMood && Math.min(end, run.end) > Math.max(start, run.start));
+    const review = Boolean(transition?.changeTrack) || !targetMood || (!evidence.length && !['semantic', 'semantic+dialogue', 'web-ai'].includes(moodSource)) || compatibleFallback || !track;
+    const reason = [
+      start > 0 ? boundaries.find((item) => Math.abs(item.boundary - start) < 0.001)?.reason : '',
+      sectionReason(classified, start, end, options, detectedMood, moodSource, contextHits),
+      semanticOverrideReason,
+      detectedMood && !targetMood ? `建议为${detectedMood}，目标目录无可用曲目，${mood ? '回退到' + mood : '留白'}` : '',
+      compatibleFallback ? '目标情绪曲目不足，使用兼容曲目' : '',
+      !track ? '无匹配音乐，留白待检查' : review ? '自动配乐建议与切点待试听复核' : '',
+    ].filter(Boolean).join('；');
     if (previous && previous.track === track && previous.detectedMood === detectedMood) { previous.end = end; previous.reason += '；后续相近需求继续原曲'; previous.review ||= review; continue; }
     if (track) { episodeTracks.add(track); trackUses.set(track, (trackUses.get(track) || 0) + 1); }
-    segments.push({ start, end, mood: musicMood || '中性留白', detectedMood, moodSource, moodConfidence: moodSource === 'neutral-bed' ? 'low' : moodSource === 'scene-context' ? 'medium' : moodSource === 'manual' ? 'manual' : 'high', moodFallback: !targetMood || compatibleFallback, track, reason, review,
-      cueIn: metadata?.cueIn || 0, intensity: metadata?.intensity || null,
+    const effectiveIntensity = metadata?.intensity || targetIntensity || null;
+    const autoCue = effectiveIntensity === 3 ? (metadata?.autoImpactCueIn || metadata?.autoCueIn || 0) : (metadata?.autoCueIn || 0);
+    const cueIn = Number.isFinite(metadata?.cueIn) && metadata.cueIn > 0 ? metadata.cueIn : (options.smartCueIn !== false ? autoCue : 0);
+    const cliffhangerTail = Boolean(secIndex === sections.length - 1 && effectiveIntensity >= 3 && options.adaptiveLoudness !== false);
+    segments.push({
+      start, end, mood: musicMood || '中性留白', detectedMood, moodSource,
+      moodConfidence: moodSource === 'neutral-bed' ? 'low' : moodSource === 'scene-context' ? 'medium' : moodSource === 'manual' ? 'manual' : 'high',
+      moodFallback: !targetMood || compatibleFallback, track, reason, review,
+      cueIn, intensity: effectiveIntensity, speechRatio, visualTone, cliffhangerTail,
       instrumentalStatus: metadata?.status || (track ? 'unknown' : 'silence'),
       vocalEvidence: metadata?.analysis?.intervals || [],
       transition: boundaries.find((item) => Math.abs(item.boundary - start) < 0.001) || null,
@@ -720,7 +744,7 @@ function buildMusicPlan({ duration, transcript, groups, options, trackUses, scen
   }
   const sceneCandidates = sceneCuts.map((cut) => {
     const segment = segments.find((item) => item.start > 0 && Math.abs(item.start - cut.time) < 0.25);
-    return { ...cut, required: scenePriority && (cut.score >= 30 || cut.kind === 'black'), used: Boolean(segment), reason: segment?.transition?.reason || '普通镜头候选或转场必换已关闭；未触发情绪换曲或数量补足' };
+    return { ...cut, required: scenePriority && isRequiredCut(cut), used: Boolean(segment), reason: segment?.transition?.reason || '普通镜头候选或转场必换已关闭；未触发情绪换曲或数量补足' };
   });
   if (sceneCandidates.some((cut) => cut.required && !cut.used)) throw new Error('检测到转场却未能更换曲目，请检查转场计划后重试');
   const actualTracks = new Set(segments.map((segment) => segment.track).filter(Boolean)).size;
@@ -731,24 +755,8 @@ function buildMusicPlan({ duration, transcript, groups, options, trackUses, scen
   return { baseMood, segments, sceneCandidates, trackCount, planningVersion: PLANNING_VERSION };
 }
 
-function parseSceneCandidates(stderr, duration) {
-  const cuts = [...stderr.matchAll(/lavfi\.scd\.score:\s*([\d.]+),\s*lavfi\.scd\.time:\s*([\d.]+)/g)]
-    .map((match) => ({ time: Number(match[2]), score: Number(match[1]), kind: 'cut' }));
-  for (const match of stderr.matchAll(/black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)/g)) {
-    if (Number(match[3]) >= 0.12) cuts.push({ time: Number(match[2]), score: 100, kind: 'black' });
-  }
-  const filtered = [];
-  for (const cut of cuts.filter((item) => item.time >= 0.5 && item.time <= duration - 0.5).sort((a, b) => a.time - b.time)) {
-    const previous = filtered.at(-1);
-    if (previous && cut.time - previous.time < 1) { previous.score = Math.max(previous.score, cut.score); if (cut.kind === 'black') previous.kind = 'black'; }
-    else filtered.push(cut);
-  }
-  return filtered;
-}
-
-async function detectSceneCandidates(videoPath, duration, options) {
-  const { stderr } = await runProcess(options.ffmpeg, ['-hide_banner', '-nostats', '-i', videoPath, '-an', '-vf', 'scale=248:-2,scdet=threshold=10,blackdetect=d=0.12:pix_th=0.10', '-f', 'null', '-'], { signal: options.signal });
-  return parseSceneCandidates(stderr, duration);
+async function detectSceneCandidates(videoPath, duration, options, transcriptSegments = []) {
+  return detectMultiModalScenes(videoPath, duration, options, transcriptSegments);
 }
 
 function clipIntervals(intervals, start, end) {
@@ -777,44 +785,8 @@ function transitionFadeSeconds(options) {
   return Number.isFinite(requested) ? Math.max(0, requested) : DEFAULT_TRANSITION_FADE_SECONDS;
 }
 
-function buildMultiTrackFilter(segments, duration, options, intervals, hasDialogue = true) {
-  const shortest = Math.min(...segments.map((segment) => segment.end - segment.start));
-  const crossfade = segments.length > 1 && options.transitionFadeEnabled !== false
-    ? Math.min(transitionFadeSeconds(options), shortest / 2)
-    : 0;
-  const graph = [];
-  segments.forEach((segment, index) => {
-    const renderStart = index === 0 ? 0 : Math.max(0, segment.start - crossfade / 2);
-    const renderEnd = index === segments.length - 1 ? duration : Math.min(duration, segment.end + crossfade / 2);
-    const renderDuration = renderEnd - renderStart;
-    const localIntervals = clipIntervals(intervals, renderStart, renderEnd)
-      .map((interval) => ({ start: interval.start - renderStart, end: interval.end - renderStart }));
-    const filters = [
-      'atrim=start=' + formatNumber(segment.cueIn || 0) + ':duration=' + formatNumber(renderDuration),
-      'asetpts=PTS-STARTPTS',
-      'aresample=48000',
-      'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo',
-    ];
-    const fadeIn = index === 0 ? clamp(Number(options.fadeIn) || 0, 0, renderDuration) : Math.min(crossfade, renderDuration);
-    const fadeOut = index === segments.length - 1 ? clamp(Number(options.fadeOut) || 0, 0, renderDuration) : Math.min(crossfade, renderDuration);
-    filters.push('loudnorm=I=' + (hasDialogue ? -28 : -18) + ':TP=-1.5:LRA=11:print_format=none');
-    filters.push('aresample=48000');
-    filters.push('aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo');
-    filters.push('asetnsamples=n=480:p=0');
-    filters.push('asetpts=N/SR/TB');
-    if (options.autoDuck && localIntervals.length && options.duckDb < 0) {
-      filters.push("volume=volume='" + buildDuckExpression(localIntervals, options.duckDb) + "':eval=frame");
-    }
-    if (fadeIn > 0) filters.push('afade=t=in:st=0:d=' + formatNumber(fadeIn));
-    if (fadeOut > 0) filters.push('afade=t=out:st=' + formatNumber(Math.max(0, renderDuration - fadeOut)) + ':d=' + formatNumber(fadeOut));
-    if (renderStart > 0) filters.push('adelay=' + Math.round(renderStart * 1000) + ':all=1');
-    graph.push('[' + index + ':a]' + filters.join(',') + '[seg' + index + ']');
-  });
-  graph.push(segments.map((_, index) => '[seg' + index + ']').join('') +
-    'amix=inputs=' + segments.length + ':duration=longest:dropout_transition=0:normalize=0,' +
-    'atrim=start=0:duration=' + formatNumber(duration) + ',asetpts=PTS-STARTPTS,alimiter=limit=0.891:level=0:latency=1,' +
-    'aresample=48000,asetpts=N/SR/TB[aout]');
-  return graph.join(';');
+function buildMultiTrackFilter(segments, duration, options, intervals, hasDialogue = true, dialogueLufs = null) {
+  return buildProMultiTrackFilter(segments, duration, options, intervals, hasDialogue, dialogueLufs);
 }
 
 function formatNumber(value) {
@@ -914,7 +886,7 @@ async function readState(statePath) {
 async function writeState(statePath, state) {
   const tempPath = `${statePath}.part`;
   await fs.writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-  await fs.rename(tempPath, statePath);
+  await safeRename(tempPath, statePath);
 }
 
 function finalAudioFormat(videoPath) {
@@ -925,11 +897,7 @@ function finalAudioFormat(videoPath) {
 }
 
 function buildFinalMixFilter(hasOriginalAudio) {
-  const stereo = 'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
-  const limiter = 'alimiter=limit=0.891:level=0:latency=1';
-  if (!hasOriginalAudio) return '[1:a:0]' + stereo + ',' + limiter + '[aout]';
-  return '[0:a:0]' + stereo + '[dialogue];[1:a:0]' + stereo + '[bgm];' +
-    '[dialogue][bgm]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,' + limiter + '[aout]';
+  return buildSafeFinalMixFilter(hasOriginalAudio);
 }
 
 async function renderFinalVideo(videoPath, bgmPath, outputPath, probe, options) {
@@ -1117,20 +1085,179 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
 
     stage('detecting-scenes');
     let sceneCuts = [];
+    let sceneSummary = { summarizeRange: () => ({ avgLuma: 110, avgWarmth: 0, visualTone: 'neutral' }), silences: [] };
     let sceneError = '';
-    try { sceneCuts = await detectSceneCandidates(videoPath, musicDuration, options); }
+    try {
+      const detected = await detectSceneCandidates(videoPath, musicDuration, { ...options, hasAudio: probe.hasAudio }, activeTranscript?.segments || []);
+      sceneCuts = detected.cuts || [];
+      sceneSummary = detected;
+    }
     catch (error) { if (options.signal?.aborted) throw error; if (options.scenePriority !== false) throw new Error('转场必换曲已开启，但转场检测失败：' + error.message); sceneError = error.message; }
+
     stage('planning');
-    const intervals = mergeIntervals(activeTranscript?.segments || [], probe.duration);
-    const musicPlan = buildMusicPlan({
-      duration: musicDuration,
-      transcript: activeTranscript,
-      groups,
-      options,
-      trackUses: new Map(Object.entries(state.trackUses)),
-      sceneCuts,
-    });
-    const filter = buildMultiTrackFilter(musicPlan.segments, musicDuration, options, intervals, probe.hasAudio);
+    const [dialogueLoudness, prosodyCurve] = probe.hasAudio
+      ? await Promise.all([
+        measureDialogueLoudness(videoPath, options.ffmpeg, options.signal),
+        extractAudioProsody(videoPath, options.ffmpeg, probe.duration, options.signal),
+      ])
+      : [null, []];
+    const dialogueLufs = dialogueLoudness?.integratedLufs ?? null;
+
+    // Lightweight Original BGM Guard: detect if non-speech gaps have high sustained energy
+    let originalMusicSuspected = false;
+    if (probe.hasAudio && prosodyCurve.length >= 6 && activeTranscript?.segments?.length) {
+      const nonSpeech = prosodyCurve.filter((p) => !activeTranscript.segments.some((s) => p.sec >= s.start - 0.3 && p.sec <= s.end + 0.3));
+      if (nonSpeech.length >= 4) {
+        const loudGaps = nonSpeech.filter((p) => p.rms >= 0.06).length;
+        originalMusicSuspected = loudGaps / nonSpeech.length >= 0.45;
+      }
+    }
+
+    const intervals = options.adaptiveLoudness !== false
+      ? mergeDuckIntervals(activeTranscript?.segments || [], probe.duration, { padding: 0.12, holdSeconds: 0.5 })
+      : mergeIntervals(activeTranscript?.segments || [], probe.duration);
+
+    const hasFineCatalog = [...groups.keys()].some((name) => /^\d{2}[a-z]_/.test(name));
+    const prosodyForRange = (start, end) => summarizeProsodyRange(prosodyCurve, activeTranscript?.segments || [], start, end);
+    const catalogTrackDescs = options.catalogProfiles?.size
+      ? [...groups.values()].flat().map((file) => {
+        const prof = options.catalogProfiles.get(path.resolve(file).toLowerCase());
+        return prof ? { id: file, text: `${prof.cat2} ${prof.applicableScenes} ${prof.realFeel}` } : null;
+      }).filter(Boolean)
+      : [];
+
+    // Page B Web-AI director plan override OR Page A shared MiniLM semantic + multimodal enrichment
+    const webAiEpisodePlan = options.planningMode !== 'auto-only' ? options.storyPlans?.[episode] : null;
+    let musicPlan;
+    if (webAiEpisodePlan?.segments?.length) {
+      // Build sections directly from validated Web-AI director plan, using shared MiniLM + multi-factor scorer to pick best tracks
+      const episodeTracks = new Set();
+      const trackUses = new Map(Object.entries(state.trackUses));
+      let trackScoreList = [];
+      if (options.useSemanticModel !== false && catalogTrackDescs.length) {
+        try {
+          const client = getSharedSemanticClient({ modelDir: options.semanticModelDir, transcriberExecutable: options.transcriberExecutable });
+          if (client.isAvailable()) {
+            const sem = await client.match({
+              queries: webAiEpisodePlan.segments.map((s) => `${s.mood} ${s.plotSummary || s.reason}`),
+              prototypes: {},
+              tracks: catalogTrackDescs,
+            });
+            trackScoreList = sem.trackScores || [];
+          }
+        } catch { /* graceful fallback without semantic track rerank */ }
+      }
+      const segments = [];
+      for (let i = 0; i < webAiEpisodePlan.segments.length; i += 1) {
+        const item = webAiEpisodePlan.segments[i];
+        const start = i === 0 ? 0 : clamp(item.start, 0, musicDuration);
+        const end = i === webAiEpisodePlan.segments.length - 1 ? musicDuration : clamp(item.end, start, musicDuration);
+        if (end <= start + 0.1) continue;
+        const targetMood = findMoodFolder(item.mood, groups);
+        const mood = targetMood || findMoodFolder(DEFAULT_MOOD, groups);
+        const previous = segments.at(-1);
+        const vis = sceneSummary.summarizeRange(start, end);
+        const pros = prosodyForRange(start, end);
+        const semScores = trackScoreList[i] ? new Map(Object.entries(trackScoreList[i])) : null;
+        const track = chooseTrack(groups, mood, trackUses, episodeTracks, options.trackMetadata, true, previous?.track || null, {
+          allowCompatible: hasFineCatalog,
+          targetIntensity: item.intensity || 2,
+          speechRatio: pros.speechRatio,
+          visualTone: vis.visualTone,
+          plotKeywords: item.plotSummary || item.reason || '',
+          semanticTrackScores: semScores,
+          catalogProfiles: options.catalogProfiles,
+          recentTracks: options.recentTracks,
+        });
+        if (track) { episodeTracks.add(track); trackUses.set(track, (trackUses.get(track) || 0) + 1); }
+        const metadata = options.trackMetadata?.get(track);
+        const musicMood = track ? [...groups].find(([, tracks]) => tracks.includes(track))?.[0] : null;
+        const autoCue = (item.intensity || 2) >= 3 ? (metadata?.autoImpactCueIn || metadata?.autoCueIn || 0) : (metadata?.autoCueIn || 0);
+        const cueIn = Number.isFinite(metadata?.cueIn) && metadata.cueIn > 0 ? metadata.cueIn : (options.smartCueIn !== false ? autoCue : 0);
+        segments.push({
+          start, end, mood: musicMood || '中性留白', detectedMood: item.mood, moodSource: 'web-ai',
+          moodConfidence: 'high', moodFallback: !targetMood, track,
+          reason: `网页AI协同：${item.plotSummary || item.reason || item.mood}`,
+          review: false, cueIn, intensity: item.intensity || 2, speechRatio: pros.speechRatio,
+          visualTone: vis.visualTone, cliffhangerTail: Boolean(item.cliffhangerTail || (i === webAiEpisodePlan.segments.length - 1 && (item.intensity || 2) >= 3)),
+          instrumentalStatus: metadata?.status || (track ? 'unknown' : 'silence'),
+          vocalEvidence: metadata?.analysis?.intervals || [],
+          transition: i > 0 ? { boundary: start, sceneChange: item.boundaryType === 'scene', reason: item.reason } : null,
+          timingSource: activeTranscript?.segments?.some((s) => s.words?.length) ? 'word' : 'segment',
+        });
+      }
+      const actualTracks = new Set(segments.map((s) => s.track).filter(Boolean)).size;
+      musicPlan = {
+        baseMood: { mood: segments[0]?.mood || DEFAULT_MOOD, detectedMood: segments[0]?.detectedMood || '平静', reason: '网页 AI 协同方案' },
+        segments,
+        sceneCandidates: sceneCuts.map((c) => ({ ...c, required: false, used: segments.some((s) => s.start > 0 && Math.abs(s.start - c.time) < 0.6), reason: '网页 AI 协同规划' })),
+        trackCount: { minimum: Number(options.minTracksPerEpisode ?? 1), maximum: Number(options.maxTracksPerEpisode ?? 3), actual: actualTracks, segments: segments.length, met: true, exceededBy: 0, warning: '' },
+        planningVersion: PLANNING_VERSION,
+      };
+    } else {
+      // Page A: First get structural boundaries, then enrich every section with shared MiniLM + visual + prosody classification
+      const prePlan = buildMusicPlan({
+        duration: musicDuration,
+        transcript: activeTranscript,
+        groups,
+        options,
+        trackUses: new Map(Object.entries(state.trackUses)),
+        sceneCuts,
+      });
+
+      let semanticContext = { summarizeRange: sceneSummary.summarizeRange, prosodyForRange, sections: [] };
+      if (!options.mood && activeTranscript?.segments?.length) {
+        const queries = prePlan.segments.map((seg) => {
+          const lines = activeTranscript.segments
+            .filter((s) => Math.min(s.end, seg.end) > Math.max(s.start, seg.start))
+            .map((s) => s.text)
+            .join(' ');
+          return lines || '';
+        });
+        let moodScoreList = [];
+        let trackScoreList = [];
+        if (options.useSemanticModel !== false) {
+          try {
+            const client = getSharedSemanticClient({ modelDir: options.semanticModelDir, transcriberExecutable: options.transcriberExecutable });
+            if (client.isAvailable()) {
+              const sem = await client.match({
+                queries,
+                prototypes: SUBCATEGORY_PROTOTYPES,
+                tracks: catalogTrackDescs,
+              });
+              moodScoreList = sem.moodScores || [];
+              trackScoreList = sem.trackScores || [];
+            }
+          } catch { /* graceful offline fallback without semantic model */ }
+        }
+        semanticContext.sections = prePlan.segments.map((seg, idx) => {
+          const vis = sceneSummary.summarizeRange(seg.start, seg.end);
+          const pros = prosodyForRange(seg.start, seg.end);
+          const text = queries[idx] || '';
+          const decision = text
+            ? classifySceneBlock({
+              text,
+              semanticMoodScores: moodScoreList[idx] || null,
+              visualTone: vis.visualTone,
+              prosody: pros,
+              preferFineSubcats: hasFineCatalog,
+            })
+            : null;
+          return { text, decision, trackScores: trackScoreList[idx] ? new Map(Object.entries(trackScoreList[idx])) : null };
+        });
+      }
+
+      musicPlan = buildMusicPlan({
+        duration: musicDuration,
+        transcript: activeTranscript,
+        groups,
+        options: { ...options, semanticContext },
+        trackUses: new Map(Object.entries(state.trackUses)),
+        sceneCuts,
+      });
+    }
+
+    const filter = buildMultiTrackFilter(musicPlan.segments, musicDuration, options, intervals, probe.hasAudio, dialogueLufs);
 
     await removeIfExists(tempOutputPath);
     await removeIfExists(tempFinalVideoPath);
@@ -1162,9 +1289,9 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
       const csv = timelineCsv({ episode, segments: musicPlan.segments, options: { ...options, hasOriginalAudio: probe.hasAudio }, intervals, freezeTailSeconds, trackCount: musicPlan.trackCount });
       await fs.writeFile(tempTimelinePath, '\uFEFF' + csv, 'utf8');
     }
-    if (selectedOutputs.outputAudio) await fs.rename(tempOutputPath, outputPath);
-    if (selectedOutputs.outputVideo) await fs.rename(tempFinalVideoPath, finalVideoPath);
-    if (selectedOutputs.outputTimeline) await fs.rename(tempTimelinePath, timelinePath);
+    if (selectedOutputs.outputAudio) await safeRename(tempOutputPath, outputPath);
+    if (selectedOutputs.outputVideo) await safeRename(tempFinalVideoPath, finalVideoPath);
+    if (selectedOutputs.outputTimeline) await safeRename(tempTimelinePath, timelinePath);
     const saveTranscript = Boolean(selectedOutputs.outputTranscript && options.transcribe && activeTranscript);
     if (saveTranscript) {
       const savedTranscript = {
@@ -1173,20 +1300,21 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
         segments: activeTranscript.segments,
       };
       await fs.writeFile(tempTranscriptOutputPath, JSON.stringify(savedTranscript, null, 2) + '\n', 'utf8');
-      await fs.rename(tempTranscriptOutputPath, asrTranscriptPath);
+      await safeRename(tempTranscriptOutputPath, asrTranscriptPath);
     }
 
     for (const segment of musicPlan.segments) if (segment.track) state.trackUses[segment.track] = (state.trackUses[segment.track] || 0) + 1;
-    const moods = musicPlan.segments.map((segment) => `${segment.detectedMood}${segment.moodSource === 'neutral-bed' ? '（叙事铺底）' : segment.moodSource === 'scene-context' ? '（场景建议）' : ''}${segment.moodFallback ? '（替代曲库：' + segment.mood + '）' : ''}`);
+    const moods = musicPlan.segments.map((segment) => `${segment.detectedMood}${segment.moodSource === 'neutral-bed' ? '（叙事铺底）' : segment.moodSource === 'scene-context' ? '（场景建议）' : segment.moodSource === 'web-ai' ? '（网页AI）' : segment.moodSource?.startsWith('semantic') ? '（语义匹配）' : ''}${segment.moodFallback ? '（替代曲库：' + segment.mood + '）' : ''}`);
     const tracks = musicPlan.segments.map((segment) => segment.track);
     const duckIntervals = options.autoDuck && options.duckDb < 0 ? musicPlan.segments.flatMap((segment) => segment.track ? clipIntervals(intervals, segment.start, segment.end) : []) : [];
     stage('completed');
-    const analysis = { version: PLANNING_VERSION, vocalVersion: ANALYSIS_VERSION, strictInstrumental: options.strictInstrumental !== false,
+    const analysis = { version: PLANNING_VERSION, vocalVersion: UNIVERSAL_VOCAL_VERSION, strictInstrumental: options.strictInstrumental !== false,
       wordTimestamps: Boolean(activeTranscript?.segments.some((segment) => segment.words?.length)), sceneCandidates: musicPlan.sceneCandidates, sceneError,
       segments: musicPlan.segments, timings, scenePriority: options.scenePriority !== false, trackCount: musicPlan.trackCount,
-      needsReview: Boolean(sceneError || !musicPlan.trackCount.met || musicPlan.segments.some((segment) => segment.review)),
-      ducking: { enabled: Boolean(duckIntervals.length), db: duckIntervals.length ? options.duckDb : 0, attackSeconds: duckIntervals.length ? 0.12 : 0, releaseSeconds: duckIntervals.length ? 0.12 : 0, intervals: duckIntervals },
-      originalAudioPreserved: probe.hasAudio, originalMusicChecked: false,
+      needsReview: Boolean(sceneError || !musicPlan.trackCount.met || musicPlan.segments.some((segment) => segment.review) || originalMusicSuspected),
+      ducking: { enabled: Boolean(duckIntervals.length), db: duckIntervals.length ? options.duckDb : 0, attackSeconds: duckIntervals.length ? (options.adaptiveLoudness !== false ? 0.08 : 0.12) : 0, releaseSeconds: duckIntervals.length ? (options.adaptiveLoudness !== false ? 0.42 : 0.12) : 0, intervals: duckIntervals },
+      dialogueLufs,
+      originalAudioPreserved: probe.hasAudio, originalMusicChecked: Boolean(probe.hasAudio && prosodyCurve.length >= 6), originalMusicSuspected,
     };
     state.episodes[stateKey] = {
       ...state.episodes[stateKey], status: 'completed', signature, sourceSize: sourceStat.size, sourceMtimeMs: sourceStat.mtimeMs,
@@ -1249,6 +1377,9 @@ async function runBatch(options, logger = console) {
   if (['failed', 'episode'].includes(options.runMode)) options.skipCompleted = false;
   logger.progress?.({ stage: 'scanning', total: videos.length, videosPath, musicPath, outputPath });
   const scannedGroups = await scanMusic(musicPath);
+  const { profiles: catalogProfiles } = await loadCatalogMetadata(musicPath);
+  options.catalogProfiles = catalogProfiles;
+  options.storyPlans = options.storyPlans || await loadStoryPlans(outputPath);
   const sources = new Set([...allVideos, ...[...scannedGroups.values()].flat()].map((file) => normalizePath(file).toLowerCase()));
   for (const video of videos) {
     const episode = path.parse(video).name;
@@ -1291,10 +1422,13 @@ async function runBatch(options, logger = console) {
   logger.log('背景音乐检查完成：可用 ' + (inspected.checked - inspected.skipped) + ' 首，跳过无法解码或近似静音的 ' + inspected.skipped + ' 首');
   logger.log('视频 ' + videos.length + ' 集，BGM ' + [...groups.entries()].map(([mood, tracks]) => mood + ':' + tracks.length).join(' / '));
 
+  const recentWindow = [];
+  try {
   for (let index = 0; index < videos.length; index += 1) {
     if (options.signal?.aborted) break;
     const videoPath = videos[index];
     const progress = { index: index + 1, total: videos.length, episode: path.parse(videoPath).name, videoPath };
+    options.recentTracks = new Set(recentWindow.flat());
     const checkingCompleted = options.skipCompleted !== false && state.episodes[normalizePath(videoPath)]?.status === 'completed';
     if (checkingCompleted) {
       logger.progress?.({ ...progress, status: 'checking' });
@@ -1314,6 +1448,10 @@ async function runBatch(options, logger = console) {
         },
       });
       results.push(result);
+      if (result.tracks?.length) {
+        recentWindow.push(result.tracks.filter(Boolean));
+        if (recentWindow.length > 3) recentWindow.shift();
+      }
       logger.progress?.({ ...progress, ...result });
       logger.log('  ' + result.status + ': ' + result.outputPath);
       if (result.analysis?.trackCount?.warning) logger.log('  待检查: ' + result.analysis.trackCount.warning);
@@ -1326,10 +1464,13 @@ async function runBatch(options, logger = console) {
       if (interrupted) break;
     }
   }
+  } finally {
+    closeSharedSemanticClient();
+  }
   const summary = {
     generatedAt: new Date().toISOString(),
     analysisVersion: PLANNING_VERSION,
-    library: { ...library.counts, elapsedMs: libraryElapsedMs, strictInstrumental: options.strictInstrumental !== false, vocalVersion: ANALYSIS_VERSION },
+    library: { ...library.counts, elapsedMs: libraryElapsedMs, strictInstrumental: options.strictInstrumental !== false, vocalVersion: getVocalModelStatus(options).version || ANALYSIS_VERSION },
     videos: videos.length,
     completed: results.filter((item) => item.status === 'completed').length,
     skipped: results.filter((item) => item.status === 'skipped').length,

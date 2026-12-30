@@ -1,0 +1,168 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:BgmStudio.Controls"
+        xmlns:views="clr-namespace:BgmStudio.Views"
+        xmlns:conv="clr-namespace:BgmStudio.Converters"
+        x:Class="BgmStudio.Views.MainWindow"
+        Title="自动配背景音乐工作台"
+        Icon="avares://自动配背景音乐工作台/Assets/app.ico"
+        Width="1360" Height="860"
+        MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        TransparencyLevelHint="Mica,AcrylicBlur,None"
+        DragDrop.AllowDrop="True">
+
+  <Grid ColumnDefinitions="204,*">
+    <!-- Left Sidebar (Braun Mica minimal rail) -->
+    <Border Grid.Column="0"
+            Background="{DynamicResource SidebarBg}"
+            BorderBrush="{DynamicResource BorderSubtle}"
+            BorderThickness="0,0,1,0"
+            Padding="14,18,14,14">
+      <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Brand Header -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="6,2,6,22" VerticalAlignment="Center">
+          <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource ActionPrimaryBg}">
+            <controls:EqualizerControl IsActive="{Binding IsBatchRunning}"
+                                       BarBrush="{DynamicResource ActionPrimaryFg}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="1">
+            <TextBlock Text="BGM Studio" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" />
+            <TextBlock Text="{Binding AppVersion, StringFormat='v{0}'}" FontSize="11" FontFamily="{DynamicResource MonoFont}" Foreground="{DynamicResource TextMuted}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Navigation with smooth animated 3px indicator bar -->
+        <Grid Grid.Row="1">
+          <!-- Sliding cobalt precision indicator inset cleanly inside active pill -->
+          <Border Width="3" Height="20" CornerRadius="1.5"
+                  Background="{DynamicResource AccentBrush}"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Top"
+                  Margin="{Binding ActiveTab, Converter={x:Static conv:UiConverters.TabToIndicatorTop}}"
+                  ZIndex="2">
+            <Border.Transitions>
+              <Transitions>
+                <ThicknessTransition Property="Margin" Duration="0:0:0.24" Easing="CubicEaseOut" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+
+          <StackPanel Spacing="4">
+            <Button Classes="nav-btn"
+                    Classes.active="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=0}"
+                    Height="40"
+                    Command="{Binding NavigateCommand}" CommandParameter="0">
+              <StackPanel Orientation="Horizontal" Spacing="11">
+                <Path Classes="icon" Data="{StaticResource IconDesk}" />
+                <TextBlock Text="工作台" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="nav-btn"
+                    Classes.active="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=1}"
+                    Height="40"
+                    Command="{Binding NavigateCommand}" CommandParameter="1">
+              <StackPanel Orientation="Horizontal" Spacing="11">
+                <Path Classes="icon" Data="{StaticResource IconSparkles}" />
+                <TextBlock Text="AI 协同" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="nav-btn"
+                    Classes.active="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=2}"
+                    Height="40"
+                    Command="{Binding NavigateCommand}" CommandParameter="2">
+              <StackPanel Orientation="Horizontal" Spacing="11">
+                <Path Classes="icon" Data="{StaticResource IconTimeline}" />
+                <TextBlock Text="时间轴" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="nav-btn"
+                    Classes.active="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=3}"
+                    Height="40"
+                    Command="{Binding NavigateCommand}" CommandParameter="3">
+              <StackPanel Orientation="Horizontal" Spacing="11">
+                <Path Classes="icon" Data="{StaticResource IconScript}" />
+                <TextBlock Text="对白本" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="nav-btn"
+                    Classes.active="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=4}"
+                    Height="40"
+                    Command="{Binding NavigateCommand}" CommandParameter="4">
+              <StackPanel Orientation="Horizontal" Spacing="11">
+                <Path Classes="icon" Data="{StaticResource IconSettings}" />
+                <TextBlock Text="设置" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="nav-btn"
+                    Classes.active="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=5}"
+                    Height="40"
+                    Command="{Binding NavigateCommand}" CommandParameter="5">
+              <StackPanel Orientation="Horizontal" Spacing="11">
+                <Path Classes="icon" Data="{StaticResource IconAbout}" />
+                <TextBlock Text="关于" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- Bottom minimal status + Light/Dark toggle -->
+        <Border Grid.Row="2" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="4,12,4,0">
+          <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Ellipse Width="7" Height="7" Fill="{Binding IsBackendReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
+              <TextBlock Text="本地离线" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                         IsVisible="{Binding IsBatchRunning, Converter={x:Static conv:UiConverters.InverseBool}}" />
+              <TextBlock Text="配乐中…" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"
+                         IsVisible="{Binding IsBatchRunning}" />
+            </StackPanel>
+
+            <Button Grid.Column="1" Classes="btn-ghost" Width="32" Height="32" Padding="0"
+                    Command="{Binding ToggleThemeCommand}"
+                    ToolTip.Tip="切换浅色 / 暗色外观">
+              <Panel>
+                <Path Classes="icon" Data="{StaticResource IconMoon}"
+                      IsVisible="{Binding IsDarkTheme, Converter={x:Static conv:UiConverters.InverseBool}}" />
+                <Path Classes="icon" Data="{StaticResource IconSun}"
+                      IsVisible="{Binding IsDarkTheme}" />
+              </Panel>
+            </Button>
+          </Grid>
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Main Content Viewport -->
+    <Grid Grid.Column="1" Background="{DynamicResource CanvasBg}">
+      <views:DeskView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=0}" />
+      <views:WebAiView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=1}" />
+      <views:TimelineView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=2}" />
+      <views:ScriptView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=3}" />
+      <views:SettingsView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=4}" />
+      <views:AboutView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=5}" />
+
+      <!-- Floating minimalist Toast pill -->
+      <Border HorizontalAlignment="Center"
+              VerticalAlignment="Bottom"
+              Margin="0,0,0,22"
+              Padding="16,9"
+              CornerRadius="999"
+              Background="{DynamicResource ActionPrimaryBg}"
+              BoxShadow="0 8 24 0 #28000000"
+              IsVisible="{Binding ToastVisible}"
+              IsHitTestVisible="False">
+        <TextBlock Text="{Binding ToastMessage}"
+                   Foreground="{DynamicResource ActionPrimaryFg}"
+                   FontSize="12.5"
+                   FontWeight="Medium" />
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

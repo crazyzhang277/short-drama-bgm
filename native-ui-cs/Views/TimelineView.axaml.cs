@@ -1,0 +1,55 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using BgmStudio.Models;
+using BgmStudio.ViewModels;
+
+namespace BgmStudio.Views;
+
+public partial class TimelineView : UserControl
+{
+    public TimelineView()
+    {
+        InitializeComponent();
+
+        Timeline.SeekRequested += sec =>
+        {
+            if (DataContext is MainViewModel vm) vm.PlayheadSeconds = sec;
+            Monitor.SeekTo(sec);
+        };
+
+        Monitor.TimeChanged += sec =>
+        {
+            if (DataContext is MainViewModel vm) vm.PlayheadSeconds = sec;
+        };
+
+        KeyDown += OnViewKeyDown;
+    }
+
+    private void OnSegmentPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Border { DataContext: TimelineSegmentDto seg })
+        {
+            if (DataContext is MainViewModel vm) vm.PlayheadSeconds = seg.Start;
+            Monitor.SeekTo(seg.Start);
+        }
+    }
+
+    private void OnViewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Space)
+        {
+            Monitor.TogglePlayPause();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Left)
+        {
+            Monitor.StepSeconds(-3);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Right)
+        {
+            Monitor.StepSeconds(3);
+            e.Handled = true;
+        }
+    }
+}

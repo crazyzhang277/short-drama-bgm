@@ -1,0 +1,952 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using BgmStudio.Models;
+using BgmStudio.Services;
+
+namespace BgmStudio.ViewModels;
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly RpcClient _rpc;
+    private readonly ConfigStore _configStore;
+    private readonly UpdateService _updater;
+    private readonly Action _exitApp;
+
+    public MediaService Media { get; }
+    public StudioConfig Config { get; }
+
+    // Navigation (0..5)
+    [ObservableProperty] private int _activeTab;
+    [ObservableProperty] private string _activePreset = "drama";
+    [ObservableProperty] private string _appVersion = "0.5.0";
+    [ObservableProperty] private bool _isDarkTheme;
+    [ObservableProperty] private bool _isBackendReady;
+    [ObservableProperty] private bool _isBatchRunning;
+    [ObservableProperty] private bool _isLibraryChecking;
+    [ObservableProperty] private string _toastMessage = "";
+    [ObservableProperty] private bool _toastIsError;
+    [ObservableProperty] private bool _toastVisible;
+
+    // Paths (bound directly for instant feedback)
+    [ObservableProperty] private string _videosPath = "";
+    [ObservableProperty] private string _musicPath = "";
+    [ObservableProperty] private string _outputPath = "";
+    [ObservableProperty] private string _transcriptsPath = "";
+
+    // Switches (single source of truth)
+    [ObservableProperty] private bool _transcribe = true;
+    [ObservableProperty] private bool _useSemanticModel = true;
+    [ObservableProperty] private bool _scenePriority = true;
+    [ObservableProperty] private bool _strictInstrumental = true;
+    [ObservableProperty] private bool _autoDuck = true;
+    [ObservableProperty] private bool _adaptiveLoudness = true;
+    [ObservableProperty] private bool _smartCueIn = true;
+    [ObservableProperty] private bool _skipCompleted = true;
+    [ObservableProperty] private bool _transitionFadeEnabled = true;
+    [ObservableProperty] private double _transitionFadeDuration = 0.8;
+    [ObservableProperty] private double _duckDb = -10;
+    [ObservableProperty] private double _fadeIn = 2;
+    [ObservableProperty] private double _fadeOut = 2;
+    [ObservableProperty] private string _freezeTail = "0:00";
+    [ObservableProperty] private int _minTracksPerEpisode = 1;
+    [ObservableProperty] private int _maxTracksPerEpisode = 3;
+    [ObservableProperty] private bool _outputAudio = true;
+    [ObservableProperty] private bool _outputVideo = true;
+    [ObservableProperty] private bool _outputTimeline = true;
+    [ObservableProperty] private bool _outputTranscript = true;
+    [ObservableProperty] private bool _overwrite;
+
+    // KPI & Progress
+    [ObservableProperty] private int _totalCount;
+    [ObservableProperty] private int _completedCount;
+    [ObservableProperty] private int _failedCount;
+    [ObservableProperty] private int _pendingCount;
+    [ObservableProperty] private double _batchProgressPercent;
+    [ObservableProperty] private string _progressHeadline = "就绪";
+    [ObservableProperty] private string _progressMeta = "";
+    [ObservableProperty] private string _validationBanner = "";
+
+    // Compact 3-model indicators
+    [ObservableProperty] private bool _whisperReady;
+    [ObservableProperty] private bool _vocalReady;
+    [ObservableProperty] private bool _semanticReady;
+    [ObservableProperty] private string _whisperMeta = "检测中";
+    [ObservableProperty] private string _vocalMeta = "检测中";
+    [ObservableProperty] private string _semanticMeta = "检测中";
+
+    // Collapsible drawers in DeskView
+    [ObservableProperty] private bool _showLibraryDrawer;
+    [ObservableProperty] private bool _showLogsDrawer;
+    [ObservableProperty] private bool _showAdvancedParams;
+    [ObservableProperty] private string _librarySummary = "";
+
+    // Queue & Selection
+    public ObservableCollection<EpisodeRowViewModel> Episodes { get; } = [];
+    public ObservableCollection<MusicTrackViewModel> MusicTracks { get; } = [];
+    public ObservableCollection<LogEntry> Logs { get; } = [];
+
+    [ObservableProperty] private EpisodeRowViewModel? _selectedEpisode;
+    [ObservableProperty] private EpisodeDetailResult? _currentDetail;
+    [ObservableProperty] private string? _activeVideoSource;
+    public string? TimelineVideoSource => ActiveTab == 2 ? ActiveVideoSource : null;
+    public string? ScriptVideoSource => ActiveTab == 3 ? ActiveVideoSource : null;
+    [ObservableProperty] private double _playheadSeconds;
+    [ObservableProperty] private double _timelineZoom = 1.0;
+
+    // Web AI view
+    [ObservableProperty] private string _webAiPrompt = "";
+    [ObservableProperty] private string _webAiRawJson = "";
+    [ObservableProperty] private int _webAiSavedCount;
+    [ObservableProperty] private string _webAiStatus = "";
+
+    // Diagnostics & Updates
+    [ObservableProperty] private string _diagnosticsJson = "";
+    [ObservableProperty] private bool _showDiagnosticsModal;
+    [ObservableProperty] private string _updateStatus = "idle";
+    [ObservableProperty] private string _updateBadge = "当前已是最新";
+    [ObservableProperty] private string _updateLatestVersion = "";
+    [ObservableProperty] private string _updateReleaseNotes = "";
+    [ObservableProperty] private double _updatePercent;
+    [ObservableProperty] private string _updateProgressText = "";
+    [ObservableProperty] private string _updateError = "";
+    [ObservableProperty] private bool _canDownloadUpdate;
+    [ObservableProperty] private bool _isDownloadingUpdate;
+    [ObservableProperty] private bool _canInstallUpdate;
+
+    // Platform hooks provided by MainWindow (native file dialogs & clipboard)
+    public Func<string, Task<string?>>? PickDirectoryAsync { get; set; }
+    public Func<Task<string?>>? PickVideoFileAsync { get; set; }
+    public Func<string, Task>? CopyClipboardAsync { get; set; }
+
+    public MainViewModel(
+        RpcClient rpc,
+        ConfigStore configStore,
+        StudioConfig config,
+        MediaService media,
+        UpdateService updater,
+        Action exitApp)
+    {
+        _rpc = rpc;
+        _configStore = configStore;
+        Config = config;
+        Media = media;
+        _updater = updater;
+        _exitApp = exitApp;
+
+        LoadFromConfig(config);
+        _rpc.NotificationReceived += OnRpcNotification;
+        _updater.StateChanged += OnUpdateStateChanged;
+        Media.AuditionChanged += OnAuditionChanged;
+    }
+
+    private void LoadFromConfig(StudioConfig c)
+    {
+        VideosPath = c.Videos;
+        MusicPath = c.Music;
+        OutputPath = c.Output;
+        TranscriptsPath = c.Transcripts;
+        Transcribe = c.Transcribe;
+        UseSemanticModel = c.UseSemanticModel;
+        ScenePriority = c.ScenePriority;
+        StrictInstrumental = c.StrictInstrumental;
+        AutoDuck = c.AutoDuck;
+        AdaptiveLoudness = c.AdaptiveLoudness;
+        SmartCueIn = c.SmartCueIn;
+        SkipCompleted = c.SkipCompleted;
+        TransitionFadeEnabled = c.TransitionFadeEnabled;
+        TransitionFadeDuration = c.TransitionFadeDuration;
+        DuckDb = c.DuckDb;
+        FadeIn = c.FadeIn;
+        FadeOut = c.FadeOut;
+        FreezeTail = c.FreezeTail;
+        MinTracksPerEpisode = c.MinTracksPerEpisode;
+        MaxTracksPerEpisode = c.MaxTracksPerEpisode;
+        OutputAudio = c.OutputAudio;
+        OutputVideo = c.OutputVideo;
+        OutputTimeline = c.OutputTimeline;
+        OutputTranscript = c.OutputTranscript;
+        Overwrite = c.Overwrite;
+        IsDarkTheme = string.Equals(c.Theme, "dark", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private StudioConfig SyncToConfig()
+    {
+        Config.Videos = VideosPath.Trim();
+        Config.Music = MusicPath.Trim();
+        Config.Output = OutputPath.Trim();
+        Config.Transcripts = TranscriptsPath.Trim();
+        Config.Transcribe = Transcribe;
+        Config.UseSemanticModel = UseSemanticModel;
+        Config.ScenePriority = ScenePriority;
+        Config.StrictInstrumental = StrictInstrumental;
+        Config.AutoDuck = AutoDuck;
+        Config.AdaptiveLoudness = AdaptiveLoudness;
+        Config.SmartCueIn = SmartCueIn;
+        Config.SkipCompleted = SkipCompleted;
+        Config.TransitionFadeEnabled = TransitionFadeEnabled;
+        Config.TransitionFadeDuration = TransitionFadeDuration;
+        Config.DuckDb = DuckDb;
+        Config.FadeIn = FadeIn;
+        Config.FadeOut = FadeOut;
+        Config.FreezeTail = FreezeTail;
+        Config.MinTracksPerEpisode = MinTracksPerEpisode;
+        Config.MaxTracksPerEpisode = MaxTracksPerEpisode;
+        Config.OutputAudio = OutputAudio;
+        Config.OutputVideo = OutputVideo;
+        Config.OutputTimeline = OutputTimeline;
+        Config.OutputTranscript = OutputTranscript;
+        Config.Overwrite = Overwrite;
+        Config.Theme = IsDarkTheme ? "dark" : "light";
+        _configStore.Save(Config);
+        return Config;
+    }
+
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            await _rpc.StartAsync();
+            var info = await _rpc.CallAsync<AppInfoResult>("app:info");
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.0" : info.Version;
+                if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
+                    OutputPath = info.Defaults.Output;
+                IsBackendReady = true;
+            });
+
+            await Task.WhenAll(RefreshModelsAsync(), InspectBatchAsync(), RefreshWebAiPlansAsync());
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"后端初始化失败：{ex.Message}", true);
+        }
+    }
+
+    public bool IsPresetDrama => ActivePreset == "drama";
+    public bool IsPresetFast => ActivePreset == "fast";
+    public bool ShowValidationWarning => !IsBatchRunning && TotalCount == 0 && !string.IsNullOrWhiteSpace(ValidationBanner);
+    public string QueueCountText => $"{CompletedCount} / {TotalCount} 集";
+
+    partial void OnActiveTabChanged(int value)
+    {
+        OnPropertyChanged(nameof(TimelineVideoSource));
+        OnPropertyChanged(nameof(ScriptVideoSource));
+    }
+
+    partial void OnActiveVideoSourceChanged(string? value)
+    {
+        OnPropertyChanged(nameof(TimelineVideoSource));
+        OnPropertyChanged(nameof(ScriptVideoSource));
+    }
+
+    partial void OnActivePresetChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsPresetDrama));
+        OnPropertyChanged(nameof(IsPresetFast));
+    }
+
+    partial void OnValidationBannerChanged(string value) => OnPropertyChanged(nameof(ShowValidationWarning));
+    partial void OnTotalCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(ShowValidationWarning));
+        OnPropertyChanged(nameof(QueueCountText));
+    }
+    partial void OnCompletedCountChanged(int value) => OnPropertyChanged(nameof(QueueCountText));
+    partial void OnIsBatchRunningChanged(bool value) => OnPropertyChanged(nameof(ShowValidationWarning));
+
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeVariant = value ? ThemeVariant.Dark : ThemeVariant.Light;
+        }
+        SyncToConfig();
+    }
+
+    partial void OnSelectedEpisodeChanged(EpisodeRowViewModel? value)
+    {
+        if (value is not null)
+        {
+            _ = LoadEpisodeDetailAsync(value.Episode);
+        }
+    }
+
+    [RelayCommand]
+    private void Navigate(string indexStr)
+    {
+        if (int.TryParse(indexStr, out var idx)) ActiveTab = idx;
+    }
+
+    [RelayCommand]
+    private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+
+    [RelayCommand]
+    private async Task PickVideosFolderAsync()
+    {
+        if (PickDirectoryAsync is null) return;
+        var path = await PickDirectoryAsync("选择视频文件夹");
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            VideosPath = path;
+            SyncToConfig();
+            await InspectBatchAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickSingleVideoAsync()
+    {
+        if (PickVideoFileAsync is null) return;
+        var path = await PickVideoFileAsync();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            VideosPath = path;
+            SyncToConfig();
+            await InspectBatchAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickMusicFolderAsync()
+    {
+        if (PickDirectoryAsync is null) return;
+        var path = await PickDirectoryAsync("选择 BGM 曲库文件夹");
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            MusicPath = path;
+            SyncToConfig();
+            await InspectBatchAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickOutputFolderAsync()
+    {
+        if (PickDirectoryAsync is null) return;
+        var path = await PickDirectoryAsync("选择输出文件夹");
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            OutputPath = path;
+            SyncToConfig();
+            await InspectBatchAsync();
+            await RefreshWebAiPlansAsync();
+        }
+    }
+
+    public async Task HandleDropPathAsync(string path, string? targetKey = null)
+    {
+        if (!IsBackendReady || string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            var res = await _rpc.CallAsync<ResolveImportResult>("paths:import", new { path, key = targetKey ?? "" });
+            switch (res.Key)
+            {
+                case "videos": VideosPath = res.Path; break;
+                case "music": MusicPath = res.Path; break;
+                case "output": OutputPath = res.Path; break;
+                case "transcripts": TranscriptsPath = res.Path; break;
+            }
+            SyncToConfig();
+            await InspectBatchAsync();
+            ShowToast($"已载入：{Path.GetFileName(res.Path)}");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    public async Task InspectBatchAsync()
+    {
+        if (!IsBackendReady) return;
+        var cfg = SyncToConfig();
+        try
+        {
+            var result = await _rpc.CallAsync<BatchInspectResult>("batch:inspect", cfg);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var prevEp = SelectedEpisode?.Episode;
+                Episodes.Clear();
+                foreach (var row in result.Rows) Episodes.Add(new EpisodeRowViewModel(row));
+
+                TotalCount = result.Rows.Count;
+                CompletedCount = result.Rows.Count(r => r.Status is "completed" or "skipped");
+                FailedCount = result.Rows.Count(r => r.Status is "failed" or "interrupted");
+                PendingCount = Math.Max(0, TotalCount - CompletedCount - FailedCount);
+                IsBatchRunning = result.Active;
+                ValidationBanner = !string.IsNullOrWhiteSpace(result.ValidationError)
+                    ? result.ValidationError
+                    : (result.Warning ?? "");
+
+                if (TotalCount > 0 && !IsBatchRunning)
+                {
+                    BatchProgressPercent = Math.Round(CompletedCount * 100.0 / TotalCount, 1);
+                    ProgressHeadline = CompletedCount == TotalCount ? "全部已完成" : $"已完成 {CompletedCount} / {TotalCount} 集";
+                }
+                else if (TotalCount == 0 && !IsBatchRunning)
+                {
+                    BatchProgressPercent = 0;
+                    ProgressHeadline = "就绪";
+                }
+
+                if (!string.IsNullOrEmpty(prevEp))
+                    SelectedEpisode = Episodes.FirstOrDefault(e => e.Episode == prevEp) ?? Episodes.FirstOrDefault();
+                else if (SelectedEpisode is null && Episodes.Count > 0)
+                    SelectedEpisode = Episodes.FirstOrDefault(e => e.CanReview) ?? Episodes[0];
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    public async Task RefreshModelsAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            var res = await _rpc.CallAsync<ModelsStatusResult>("models:status", SyncToConfig());
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                WhisperReady = res.Whisper?.Exists == true;
+                WhisperMeta = WhisperReady ? $"{FmtMb(res.Whisper!.SizeBytes)}" : "缺失";
+
+                VocalReady = res.Vocal?.Available == true;
+                VocalMeta = VocalReady ? (res.Vocal!.Engine == "rmvpe+silero" ? "RMVPE+VAD" : "YAMNet") : "未就绪";
+
+                SemanticReady = res.Semantic?.Available == true;
+                SemanticMeta = SemanticReady ? $"{FmtMb(res.Semantic!.SizeBytes)}" : "规则兜底";
+            });
+        }
+        catch { /* ignore */ }
+    }
+
+    [RelayCommand]
+    private async Task StartBatchAsync(string? mode)
+    {
+        if (!IsBackendReady || IsBatchRunning) return;
+        var cfg = SyncToConfig();
+        var runMode = string.IsNullOrWhiteSpace(mode) ? "all" : mode;
+        var payload = new Dictionary<string, object?>
+        {
+            ["videos"] = cfg.Videos,
+            ["music"] = cfg.Music,
+            ["output"] = cfg.Output,
+            ["transcripts"] = cfg.Transcripts,
+            ["transcribe"] = cfg.Transcribe,
+            ["useSemanticModel"] = cfg.UseSemanticModel,
+            ["scenePriority"] = cfg.ScenePriority,
+            ["strictInstrumental"] = cfg.StrictInstrumental,
+            ["autoDuck"] = cfg.AutoDuck,
+            ["adaptiveLoudness"] = cfg.AdaptiveLoudness,
+            ["smartCueIn"] = cfg.SmartCueIn,
+            ["planningMode"] = runMode == "web-ai" ? "web-ai" : "auto",
+            ["skipCompleted"] = runMode == "all" ? cfg.SkipCompleted : true,
+            ["transitionFadeEnabled"] = cfg.TransitionFadeEnabled,
+            ["transitionFadeDuration"] = cfg.TransitionFadeDuration,
+            ["duckDb"] = cfg.DuckDb,
+            ["fadeIn"] = cfg.FadeIn,
+            ["fadeOut"] = cfg.FadeOut,
+            ["freezeTail"] = cfg.FreezeTail,
+            ["minTracksPerEpisode"] = cfg.MinTracksPerEpisode,
+            ["maxTracksPerEpisode"] = cfg.MaxTracksPerEpisode,
+            ["outputAudio"] = cfg.OutputAudio,
+            ["outputVideo"] = cfg.OutputVideo,
+            ["outputTimeline"] = cfg.OutputTimeline,
+            ["outputTranscript"] = cfg.OutputTranscript,
+            ["overwrite"] = cfg.Overwrite,
+            ["runMode"] = runMode == "web-ai" ? "all" : runMode,
+        };
+
+        try
+        {
+            IsBatchRunning = true;
+            Logs.Clear();
+            ProgressHeadline = "启动中…";
+            await _rpc.CallRawAsync("batch:start", payload);
+        }
+        catch (Exception ex)
+        {
+            IsBatchRunning = false;
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task StopBatchAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            await _rpc.CallRawAsync("batch:stop");
+            ProgressHeadline = "正在停止…";
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RerunEpisodeAsync(EpisodeRowViewModel? row)
+    {
+        if (row is null || !IsBackendReady || IsBatchRunning) return;
+        var cfg = SyncToConfig();
+        try
+        {
+            IsBatchRunning = true;
+            await _rpc.CallRawAsync("batch:start", new
+            {
+                videos = cfg.Videos,
+                music = cfg.Music,
+                output = cfg.Output,
+                transcripts = cfg.Transcripts,
+                transcribe = cfg.Transcribe,
+                useSemanticModel = cfg.UseSemanticModel,
+                scenePriority = cfg.ScenePriority,
+                strictInstrumental = cfg.StrictInstrumental,
+                autoDuck = cfg.AutoDuck,
+                adaptiveLoudness = cfg.AdaptiveLoudness,
+                smartCueIn = cfg.SmartCueIn,
+                planningMode = "auto",
+                skipCompleted = false,
+                overwrite = true,
+                transitionFadeEnabled = cfg.TransitionFadeEnabled,
+                transitionFadeDuration = cfg.TransitionFadeDuration,
+                duckDb = cfg.DuckDb,
+                fadeIn = cfg.FadeIn,
+                fadeOut = cfg.FadeOut,
+                freezeTail = cfg.FreezeTail,
+                minTracksPerEpisode = cfg.MinTracksPerEpisode,
+                maxTracksPerEpisode = cfg.MaxTracksPerEpisode,
+                outputAudio = cfg.OutputAudio,
+                outputVideo = cfg.OutputVideo,
+                outputTimeline = cfg.OutputTimeline,
+                outputTranscript = cfg.OutputTranscript,
+                runMode = "episode",
+                episodeVideoPath = row.VideoPath,
+            });
+        }
+        catch (Exception ex)
+        {
+            IsBatchRunning = false;
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenEpisodeInTimelineAsync(EpisodeRowViewModel? row)
+    {
+        if (row is null) return;
+        SelectedEpisode = row;
+        await LoadEpisodeDetailAsync(row.Episode);
+        ActiveTab = 2;
+    }
+
+    [RelayCommand]
+    private void RevealInExplorer(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            if (File.Exists(path))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            else if (Directory.Exists(path))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch { /* ignore */ }
+    }
+
+    [RelayCommand]
+    private void OpenOutputFolder() => RevealInExplorer(OutputPath);
+
+    [RelayCommand]
+    private async Task CheckMusicLibraryAsync(string? analyzeFlag)
+    {
+        if (!IsBackendReady || IsLibraryChecking) return;
+        var analyze = string.Equals(analyzeFlag, "true", StringComparison.OrdinalIgnoreCase);
+        var cfg = SyncToConfig();
+        ShowLibraryDrawer = true;
+        IsLibraryChecking = true;
+        LibrarySummary = analyze ? "正在进行通用人声波形筛查…" : "正在扫描曲库…";
+        try
+        {
+            var res = await _rpc.CallAsync<MusicLibraryResult>("music:check", new
+            {
+                music = cfg.Music,
+                strictInstrumental = cfg.StrictInstrumental,
+                analyzeVocals = analyze,
+            });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                MusicTracks.Clear();
+                foreach (var f in res.Files) MusicTracks.Add(new MusicTrackViewModel(f));
+                LibrarySummary = $"可用纯乐 {res.Usable} / 共 {res.Total} 首";
+            });
+        }
+        catch (Exception ex)
+        {
+            LibrarySummary = "";
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            IsLibraryChecking = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task StopLibraryCheckAsync()
+    {
+        if (!IsBackendReady) return;
+        try { await _rpc.CallRawAsync("music:stop"); } catch { }
+    }
+
+    [RelayCommand]
+    private void AuditionTrack(MusicTrackViewModel? track)
+    {
+        if (track is null) return;
+        Media.ToggleAudition(track.FilePath);
+    }
+
+    [RelayCommand]
+    private async Task ConfirmTrackInstrumentalAsync(MusicTrackViewModel? track) => await ReviewTrackAsync(track, "instrumental");
+
+    [RelayCommand]
+    private async Task MarkTrackVocalAsync(MusicTrackViewModel? track) => await ReviewTrackAsync(track, "vocal");
+
+    private async Task ReviewTrackAsync(MusicTrackViewModel? track, string action)
+    {
+        if (track is null || !IsBackendReady) return;
+        try
+        {
+            await _rpc.CallRawAsync("music:review", new { music = MusicPath, file = track.FilePath, action });
+            await CheckMusicLibraryAsync("false");
+            ShowToast(action == "instrumental" ? "已标为纯音乐" : "已标为含人声");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    public async Task LoadEpisodeDetailAsync(string episode)
+    {
+        if (!IsBackendReady || string.IsNullOrWhiteSpace(OutputPath) || string.IsNullOrWhiteSpace(episode)) return;
+        try
+        {
+            var detail = await _rpc.CallAsync<EpisodeDetailResult>("episode:detail", new { output = OutputPath, episode });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                // Preserve already-populated detail when disk has no generated artifacts for a preview episode
+                if (detail.Duration <= 0 && detail.Timeline.Count == 0 && CurrentDetail?.Episode == episode && CurrentDetail.Duration > 0)
+                    return;
+                CurrentDetail = detail;
+                PlayheadSeconds = 0;
+                ActiveVideoSource = detail.FinalVideoExists
+                    ? detail.FinalVideoPath
+                    : SelectedEpisode?.VideoPath;
+            });
+        }
+        catch { /* episode may not have artifacts yet */ }
+    }
+
+    // Web AI commands
+    [RelayCommand]
+    private async Task ExportWebAiPromptAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            WebAiStatus = "正在汇总对白与转场…";
+            var res = await _rpc.CallAsync<WebAiExportResult>("webai:export-prompt", SyncToConfig());
+            WebAiPrompt = res.Prompt;
+            if (CopyClipboardAsync is not null && !string.IsNullOrWhiteSpace(res.Prompt))
+                await CopyClipboardAsync(res.Prompt);
+            WebAiStatus = res.MissingTranscripts.Count > 0
+                ? $"已复制 {res.EpisodeCount} 集（{res.MissingTranscripts.Count} 集缺字幕）"
+                : $"已复制 {res.EpisodeCount} 集剧情包";
+            ShowToast("已复制到剪贴板");
+        }
+        catch (Exception ex)
+        {
+            WebAiStatus = "";
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportWebAiPlanAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            await _rpc.CallRawAsync("webai:import-plan", new { output = OutputPath, rawText = WebAiRawJson });
+            await RefreshWebAiPlansAsync();
+            ShowToast("已保存配乐方案");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ClearWebAiPlansAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            await _rpc.CallRawAsync("webai:clear-plans", new { output = OutputPath });
+            await RefreshWebAiPlansAsync();
+            ShowToast("已清空网页 AI 方案");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    public async Task RefreshWebAiPlansAsync()
+    {
+        if (!IsBackendReady || string.IsNullOrWhiteSpace(OutputPath)) return;
+        try
+        {
+            var res = await _rpc.CallAsync<WebAiPlansResult>("webai:get-plans", new { output = OutputPath });
+            await Dispatcher.UIThread.InvokeAsync(() => WebAiSavedCount = res.Count);
+        }
+        catch { }
+    }
+
+    // Diagnostics & Updates
+    [RelayCommand]
+    private async Task OpenDiagnosticsAsync()
+    {
+        if (!IsBackendReady) return;
+        try
+        {
+            DiagnosticsJson = await _rpc.CallAsync<string>("diagnostics:preview", SyncToConfig());
+            ShowDiagnosticsModal = true;
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task CopyDiagnosticsAsync()
+    {
+        if (CopyClipboardAsync is null || string.IsNullOrWhiteSpace(DiagnosticsJson)) return;
+        await CopyClipboardAsync(DiagnosticsJson);
+        ShowToast("已复制诊断信息");
+    }
+
+    [RelayCommand]
+    private void CloseDiagnostics() => ShowDiagnosticsModal = false;
+
+    [RelayCommand]
+    private Task CheckUpdatesAsync() => _updater.CheckAsync();
+
+    [RelayCommand]
+    private Task DownloadUpdateAsync() => _updater.DownloadAsync();
+
+    [RelayCommand]
+    private void CancelUpdateDownload() => _updater.CancelDownload();
+
+    [RelayCommand]
+    private void InstallUpdate()
+    {
+        if (IsBatchRunning)
+        {
+            ShowToast("配乐运行中，完成后再安装", true);
+            return;
+        }
+        try
+        {
+            _updater.InstallAndExit(_exitApp);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenReleasePage()
+    {
+        try { Process.Start(new ProcessStartInfo(UpdateService.ReleasePageUrl) { UseShellExecute = true }); }
+        catch { }
+    }
+
+    [RelayCommand]
+    private void ApplyPreset(string preset)
+    {
+        ActivePreset = preset;
+        switch (preset)
+        {
+            case "drama":
+                Transcribe = true; UseSemanticModel = true; ScenePriority = true; StrictInstrumental = true;
+                AutoDuck = true; AdaptiveLoudness = true; SmartCueIn = true; DuckDb = -10; MinTracksPerEpisode = 1; MaxTracksPerEpisode = 3;
+                ShowToast("已应用：短剧标准");
+                break;
+            case "fast":
+                Transcribe = false; UseSemanticModel = false; ScenePriority = true; StrictInstrumental = true;
+                AutoDuck = true; AdaptiveLoudness = true; SmartCueIn = true; DuckDb = -8; MinTracksPerEpisode = 1; MaxTracksPerEpisode = 2;
+                ShowToast("已应用：极速出片");
+                break;
+            case "review":
+                Transcribe = true; UseSemanticModel = true; ScenePriority = true; StrictInstrumental = true;
+                OutputVideo = false; OutputAudio = true; OutputTimeline = true; OutputTranscript = true;
+                ShowToast("已应用：仅导出音轨与时间轴");
+                break;
+        }
+        SyncToConfig();
+    }
+
+    private void OnRpcNotification(string method, JsonElement payload)
+    {
+        if (method != "batch:event") return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            var type = payload.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+            if (type == "library-progress")
+            {
+                if (payload.TryGetProperty("library", out var lib))
+                {
+                    var done = lib.TryGetProperty("completed", out var c) ? c.GetInt32() : 0;
+                    var total = lib.TryGetProperty("total", out var tot) ? tot.GetInt32() : 0;
+                    LibrarySummary = total > 0 ? $"筛查中 {done} / {total}" : "筛查中…";
+                }
+                return;
+            }
+
+            if (payload.TryGetProperty("message", out var msgProp) && msgProp.ValueKind == JsonValueKind.String)
+            {
+                var lvl = payload.TryGetProperty("level", out var lv) ? lv.GetString() ?? "info" : "info";
+                Logs.Insert(0, new LogEntry
+                {
+                    At = DateTime.Now.ToString("HH:mm:ss"),
+                    Level = lvl,
+                    Message = msgProp.GetString() ?? ""
+                });
+                while (Logs.Count > 120) Logs.RemoveAt(Logs.Count - 1);
+            }
+
+            if (payload.TryGetProperty("run", out var runEl) && runEl.ValueKind == JsonValueKind.Object)
+            {
+                var run = runEl.Deserialize<RunSnapshot>();
+                if (run is not null)
+                {
+                    var pct = run.Total > 0 ? Math.Round(run.Settled * 100.0 / run.Total, 1) : 0;
+                    BatchProgressPercent = pct;
+                    var stage = StageLabel(run.CurrentStage);
+                    ProgressHeadline = string.IsNullOrWhiteSpace(run.CurrentEpisode)
+                        ? stage
+                        : $"{run.CurrentEpisode} · {stage}";
+                    var eta = run.EstimatedRemainingMs is double ms && ms > 1000
+                        ? $"剩余约 {TimeSpan.FromMilliseconds(ms):mm\\:ss}"
+                        : "";
+                    ProgressMeta = $"{run.Settled}/{run.Total} 集 {(string.IsNullOrEmpty(eta) ? "" : "· " + eta)}";
+                }
+            }
+
+            if (type is "finished" or "stopped" or "error")
+            {
+                IsBatchRunning = false;
+                if (type == "finished") ShowToast("批次已完成");
+                else if (type == "stopped") ShowToast("已停止");
+                else if (type == "error") ShowToast("运行异常，请看日志", true);
+                _ = InspectBatchAsync();
+            }
+            else if (type == "progress")
+            {
+                var status = payload.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
+                if (status is "completed" or "failed" or "skipped") _ = InspectBatchAsync();
+            }
+        });
+    }
+
+    private void OnUpdateStateChanged(UpdateState s)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            UpdateStatus = s.Status;
+            UpdateLatestVersion = s.LatestVersion;
+            UpdateReleaseNotes = s.ReleaseNotes;
+            UpdatePercent = s.Percent;
+            UpdateError = s.ErrorMessage;
+            CanDownloadUpdate = s.Status is "available" or "error" && !string.IsNullOrWhiteSpace(s.DownloadUrl);
+            IsDownloadingUpdate = s.Status == "downloading";
+            CanInstallUpdate = s.Status == "downloaded";
+
+            UpdateBadge = s.Status switch
+            {
+                "checking" => "检查中…",
+                "available" => $"发现新版本 v{s.LatestVersion}",
+                "not-available" => "已是最新版本",
+                "downloading" => $"下载中 {s.Percent:F0}%",
+                "downloaded" => $"v{s.LatestVersion} 已就绪",
+                "installing" => "正在启动安装…",
+                "error" => "更新失败",
+                _ => $"v{AppVersion}",
+            };
+
+            UpdateProgressText = s.Status == "downloading"
+                ? $"{FmtMb(s.Transferred)} / {FmtMb(s.SizeBytes)} · {FmtMb((long)s.SpeedBytesPerSec)}/s"
+                : s.Status == "downloaded" ? "校验通过，点击即可平滑升级" : "";
+        });
+    }
+
+    private void OnAuditionChanged(string? playingPath)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            foreach (var item in MusicTracks)
+            {
+                item.IsPlaying = string.Equals(item.FilePath, playingPath, StringComparison.OrdinalIgnoreCase);
+            }
+        });
+    }
+
+    public void ShowToast(string message, bool isError = false)
+    {
+        Dispatcher.UIThread.Post(async () =>
+        {
+            ToastMessage = message;
+            ToastIsError = isError;
+            ToastVisible = true;
+            await Task.Delay(3200);
+            if (ToastMessage == message) ToastVisible = false;
+        });
+    }
+
+    private static string StageLabel(string? stage) => stage switch
+    {
+        "scanning" => "扫描素材",
+        "transcribing" => "语音转录",
+        "analyzing" => "剧情与转场分析",
+        "selecting" => "智能选曲",
+        "rendering" => "混音合成",
+        "stopping" => "正在停止",
+        "finished" => "已完成",
+        _ => "处理中",
+    };
+
+    private static string FmtMb(long bytes) => bytes <= 0 ? "0 MB" : $"{bytes / (1024.0 * 1024.0):F1} MB";
+}

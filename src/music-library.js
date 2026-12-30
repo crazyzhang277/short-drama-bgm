@@ -1,16 +1,86 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
+const readline = require('node:readline');
 
 const ANALYSIS_VERSION = 'yamnet-1-mediapipe-1.2.2-full-v3';
+const UNIVERSAL_VOCAL_VERSION = 'rmvpe-int8-silero-v1';
 // shortcut: thresholds calibrated on this library's initial samples; expand the labeled set before relaxing strict screening.
 const ANALYSIS_SETTINGS = { vocalThreshold: 0.04, uncertainThreshold: 0.015, musicThreshold: 0.15, chunkSeconds: 28.8, aggregateSeconds: 3 };
+const UNIVERSAL_SETTINGS = { windowSeconds: 8, windows: 5, r90Vocal: 0.065, r93Vocal: 0.018, vadVocalSec: 1.2 };
 const MODEL_SHA256 = '4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf';
+const RMVPE_SHA256 = 'd28f980eb6bcf1a236e1b33c585bd5102c28f87a15461c336b740fa1ad3685bb';
 const VOCAL_LABEL = /^(speech|child speech.*|conversation|narration.*|babbling|speech synthesizer|shout.*|yell|screaming|whisper.*|laughter|giggle|chuckle.*|snicker|belly laugh|crying.*|sobbing|wail.*|singing|choir|yodeling|chant|mantra|rapping|humming|vocal music|a capella)$/i;
+
+function resolvePythonExecutable() {
+  const projectRoot = path.resolve(__dirname, '..');
+  const candidates = [
+    process.env.PYTHON,
+    path.join(projectRoot, '.venv', 'Scripts', 'python.exe'),
+    path.join(projectRoot, '.venv', 'bin', 'python'),
+    'python',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (candidate === 'python' || fsSync.existsSync(candidate)) return candidate;
+  }
+  return 'python';
+}
+
+function resolveRmvpeModelPath(options = {}) {
+  if (options.vocalEngine === 'yamnet') return null;
+  if (options.rmvpeModelPath === false) return null;
+  // Respect explicit missing-model test fixtures (e.g., missing.tflite)
+  if (options.vocalModelPath && !fsSync.existsSync(options.vocalModelPath) && !options.rmvpeModelPath) return null;
+  const candidates = [
+    options.rmvpeModelPath,
+    process.env.BGM_RMVPE_MODEL_PATH,
+    path.resolve(__dirname, '../runtime/audio/rmvpe_int8.onnx'),
+    process.resourcesPath ? path.join(process.resourcesPath, 'audio', 'rmvpe_int8.onnx') : null,
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (fsSync.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function resolveVocalRunner(options = {}) {
+  const packagedCandidates = [
+    options.transcriberExecutable,
+    process.resourcesPath ? path.join(process.resourcesPath, 'transcriber', 'bgm-transcriber.exe') : null,
+  ].filter(Boolean);
+  for (const exe of packagedCandidates) {
+    if (fsSync.existsSync(exe)) return { command: exe, baseArgs: ['--tool', 'vocal'], packaged: true };
+  }
+  const scriptPath = path.resolve(__dirname, '../tools/vocal-detector.py');
+  if (fsSync.existsSync(scriptPath)) {
+    return { command: resolvePythonExecutable(), baseArgs: [scriptPath], packaged: false };
+  }
+  const localExe = path.resolve(__dirname, '../runtime/transcriber/bgm-transcriber/bgm-transcriber.exe');
+  if (fsSync.existsSync(localExe)) return { command: localExe, baseArgs: ['--tool', 'vocal'], packaged: true };
+  return null;
+}
+
+function getVocalModelStatus(options = {}) {
+  const rmvpePath = resolveRmvpeModelPath(options);
+  const runner = resolveVocalRunner(options);
+  const yamnetPath = options.vocalModelPath || path.resolve(__dirname, '../runtime/audio/yamnet.tflite');
+  if (rmvpePath && runner) {
+    let sizeBytes = 0;
+    try { sizeBytes = fsSync.statSync(rmvpePath).size; } catch { /* ignore */ }
+    return { engine: 'rmvpe+silero', available: true, path: rmvpePath, sizeBytes, version: UNIVERSAL_VOCAL_VERSION, packaged: runner.packaged };
+  }
+  if (fsSync.existsSync(yamnetPath)) {
+    let sizeBytes = 0;
+    try { sizeBytes = fsSync.statSync(yamnetPath).size; } catch { /* ignore */ }
+    return { engine: 'yamnet', available: true, path: yamnetPath, sizeBytes, version: ANALYSIS_VERSION, packaged: false };
+  }
+  return { engine: 'none', available: false, path: yamnetPath, sizeBytes: 0, version: '', packaged: false };
+}
 
 function cachePath(music, options = {}) {
   const key = createHash('sha256').update(path.resolve(music).toLowerCase()).digest('hex');
@@ -37,12 +107,31 @@ async function writeLibrary(music, library, options = {}) {
 
 function fingerprint(stat) { return stat.size + ':' + stat.mtimeMs; }
 
+function analysisMatchesCurrent(analysis) {
+  if (!analysis?.complete) return false;
+  if (
+    analysis.version === UNIVERSAL_VOCAL_VERSION &&
+    analysis.modelSha256 === RMVPE_SHA256 &&
+    JSON.stringify(analysis.settings) === JSON.stringify(UNIVERSAL_SETTINGS)
+  ) {
+    return true;
+  }
+  if (
+    analysis.version === ANALYSIS_VERSION &&
+    analysis.modelSha256 === MODEL_SHA256 &&
+    JSON.stringify(analysis.settings) === JSON.stringify(ANALYSIS_SETTINGS)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function trackStatus(entry, currentFingerprint) {
   if (entry?.disabled) return 'disabled';
   if (!entry || entry.fingerprint !== currentFingerprint) return 'unknown';
   if (entry.manual === 'instrumental') return 'confirmed';
   const analysis = entry.analysis;
-  if (analysis?.version !== ANALYSIS_VERSION || analysis?.modelSha256 !== MODEL_SHA256 || JSON.stringify(analysis?.settings) !== JSON.stringify(ANALYSIS_SETTINGS) || !analysis.complete) return 'unknown';
+  if (!analysisMatchesCurrent(analysis)) return 'unknown';
   return ['instrumental', 'vocal'].includes(analysis.status) ? analysis.status : 'unknown';
 }
 
@@ -109,22 +198,128 @@ async function analyzeTrack(file, ffmpeg, classifier, signal) {
   } finally { if (child.exitCode === null) child.kill(); await completion.catch(() => {}); }
 }
 
+/**
+ * Parallel batch universal vocal screening using RMVPE-ONNX INT8 + Silero VAD v6.
+ * Streams JSONL results per track for live progress & throttled disk persistence.
+ */
+async function analyzeBatchUniversal(pendingFiles, { rmvpePath, ffmpeg, signal, onResult, runner }) {
+  signal?.throwIfAborted();
+  const activeRunner = runner || resolveVocalRunner();
+  if (!activeRunner) throw new Error('通用人声检测组件未就绪');
+  const manifestPath = path.join(os.tmpdir(), `bgm-vocal-batch-${process.pid}-${Date.now()}.json`);
+  await fs.writeFile(manifestPath, JSON.stringify(pendingFiles), 'utf8');
+  const workers = Math.min(2, Math.max(1, Math.floor((os.cpus()?.length || 4) / 2)));
+
+  try {
+    await new Promise((resolve, reject) => {
+      const child = spawn(activeRunner.command, [
+        ...activeRunner.baseArgs,
+        '--rmvpe', rmvpePath,
+        '--ffmpeg', ffmpeg || 'ffmpeg',
+        '--workers', String(workers),
+        '--files-json', manifestPath,
+      ], { windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal } : {}) });
+
+      let stderr = '';
+      child.stderr.on('data', (chunk) => { stderr = (stderr + chunk.toString()).slice(-3000); });
+      const rl = readline.createInterface({ input: child.stdout });
+      const handlers = [];
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        try {
+          const item = JSON.parse(line);
+          handlers.push(Promise.resolve(onResult(item)));
+        } catch { /* ignore malformed progress line */ }
+      });
+      child.once('error', reject);
+      child.once('close', async (code) => {
+        rl.close();
+        await Promise.allSettled(handlers);
+        if (signal?.aborted) return reject(Object.assign(new Error('用户中断'), { name: 'AbortError', code: 'ABORT_ERR' }));
+        if (code === 0) return resolve();
+        reject(new Error(`通用人声检测进程退出(${code}): ${stderr.trim()}`));
+      });
+    });
+  } finally {
+    await fs.unlink(manifestPath).catch(() => {});
+  }
+}
+
 async function filterLibrary(groups, options = {}, { analyze = false, signal, progress } = {}) {
   const library = await readLibrary(options.music, options);
   const files = [...new Set([...groups.values()].flat())];
-  let classifier;
-  let initializationError;
-  const modelPath = options.vocalModelPath || path.resolve(__dirname, '../runtime/audio/yamnet.tflite');
-  const report = [];
-  try {
-    for (let index = 0; index < files.length; index += 1) {
-      signal?.throwIfAborted();
-      const file = files[index];
-      const currentFingerprint = fingerprint(await fs.stat(file));
-      const previous = library.files[file];
-      const entry = previous?.fingerprint === currentFingerprint ? previous : { fingerprint: currentFingerprint, disabled: previous?.disabled || false };
-      library.files[file] = entry;
-      if (analyze && !entry.disabled && entry.manual !== 'instrumental' && trackStatus(entry, currentFingerprint) === 'unknown' && !(entry.analysis?.complete && entry.analysis.version === ANALYSIS_VERSION && entry.analysis.modelSha256 === MODEL_SHA256 && JSON.stringify(entry.analysis.settings) === JSON.stringify(ANALYSIS_SETTINGS))) {
+  const rmvpePath = analyze ? resolveRmvpeModelPath(options) : null;
+  const vocalRunner = analyze ? resolveVocalRunner(options) : null;
+  const useUniversal = Boolean(rmvpePath && vocalRunner);
+
+  // Pre-stat all files and collect tracks needing analysis
+  const fingerprints = new Map();
+  const toAnalyze = [];
+  for (const file of files) {
+    signal?.throwIfAborted();
+    const currentFingerprint = fingerprint(await fs.stat(file));
+    fingerprints.set(file, currentFingerprint);
+    const previous = library.files[file];
+    const entry = previous?.fingerprint === currentFingerprint ? previous : { fingerprint: currentFingerprint, disabled: previous?.disabled || false };
+    library.files[file] = entry;
+    const needsScan = analyze && !entry.disabled && entry.manual !== 'instrumental' && trackStatus(entry, currentFingerprint) === 'unknown' && !analysisMatchesCurrent(entry.analysis);
+    if (needsScan) toAnalyze.push(file);
+  }
+
+  let completedCount = files.length - toAnalyze.length;
+  let dirtySinceSave = 0;
+
+  if (toAnalyze.length && useUniversal) {
+    // Fast parallel universal RMVPE+Silero screening with throttled cache flushes
+    try {
+      await analyzeBatchUniversal(toAnalyze, {
+        rmvpePath,
+        runner: vocalRunner,
+        ffmpeg: options.ffmpeg,
+        signal,
+        async onResult(item) {
+          const entry = library.files[item.file];
+          if (!entry) return;
+          entry.analysis = {
+            ...item,
+            version: UNIVERSAL_VOCAL_VERSION,
+            modelSha256: RMVPE_SHA256,
+            settings: UNIVERSAL_SETTINGS,
+            analyzedAt: new Date().toISOString(),
+          };
+          if (Number.isFinite(item.introCueIn)) entry.autoCueIn = item.introCueIn;
+          if (Number.isFinite(item.impactCueIn)) entry.autoImpactCueIn = item.impactCueIn;
+          completedCount += 1;
+          dirtySinceSave += 1;
+          progress?.({ checked: completedCount, total: files.length, file: item.file, status: trackStatus(entry, fingerprints.get(item.file)) });
+          if (dirtySinceSave >= 10) {
+            dirtySinceSave = 0;
+            await writeLibrary(options.music, library, options).catch(() => {});
+          }
+        },
+      });
+      await writeLibrary(options.music, library, options);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // Record failure cleanly on unanalyzed entries rather than crashing whole library inspection
+      for (const file of toAnalyze) {
+        const entry = library.files[file];
+        if (entry && !analysisMatchesCurrent(entry.analysis)) {
+          entry.analysis = { status: 'unknown', complete: false, reason: error.message, version: UNIVERSAL_VOCAL_VERSION, modelSha256: RMVPE_SHA256 };
+        }
+      }
+      await writeLibrary(options.music, library, options);
+    }
+  } else if (toAnalyze.length) {
+    // Legacy YAMNet fallback (preserves 100% compatibility with existing tests & fallback environments)
+    let classifier;
+    let initializationError;
+    const modelPath = options.vocalModelPath || path.resolve(__dirname, '../runtime/audio/yamnet.tflite');
+    try {
+      for (let index = 0; index < toAnalyze.length; index += 1) {
+        signal?.throwIfAborted();
+        const file = toAnalyze[index];
+        const entry = library.files[file];
         try {
           if (initializationError) throw initializationError;
           if (!classifier) {
@@ -140,13 +335,28 @@ async function filterLibrary(groups, options = {}, { analyze = false, signal, pr
           entry.analysis = { status: 'unknown', complete: false, reason: error.message, version: ANALYSIS_VERSION, modelSha256: MODEL_SHA256 };
         }
         await writeLibrary(options.music, library, options);
+        completedCount += 1;
+        progress?.({ checked: completedCount, total: files.length, file, status: trackStatus(entry, fingerprints.get(file)) });
       }
-      const status = trackStatus(entry, currentFingerprint);
-      const eligible = status !== 'disabled' && (options.strictInstrumental === false || ['confirmed', 'instrumental'].includes(status));
-      report.push({ file, ...entry, status, eligible, reason: status === 'disabled' ? '人工禁用' : status === 'confirmed' ? '人工确认纯音乐' : status === 'vocal' ? '检测到疑似人声' : status === 'instrumental' ? '整曲分析为纯音乐候选' : entry.analysis?.reason || '未扫描或证据不确定' });
-      progress?.({ checked: index + 1, total: files.length, file, status });
-    }
-  } finally { classifier?.close(); }
+    } finally { classifier?.close(); }
+  }
+
+  const report = [];
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index];
+    const currentFingerprint = fingerprints.get(file);
+    const entry = library.files[file];
+    const status = trackStatus(entry, currentFingerprint);
+    const eligible = status !== 'disabled' && (options.strictInstrumental === false || ['confirmed', 'instrumental'].includes(status));
+    report.push({
+      file,
+      ...entry,
+      status,
+      eligible,
+      reason: status === 'disabled' ? '人工禁用' : status === 'confirmed' ? '人工确认纯音乐' : status === 'vocal' ? '检测到疑似人声/唱词' : status === 'instrumental' ? '通用波形分析确认为纯音乐' : entry.analysis?.reason || '未扫描或证据不确定',
+    });
+    if (!toAnalyze.includes(file)) progress?.({ checked: index + 1, total: files.length, file, status });
+  }
   const metadata = new Map(report.map((entry) => [entry.file, entry]));
   const filtered = new Map([...groups].flatMap(([mood, tracks]) => { const allowed = tracks.filter((file) => metadata.get(file)?.eligible); return allowed.length ? [[mood, allowed]] : []; }));
   return { groups: filtered, files: report, metadata, counts: Object.fromEntries(['confirmed', 'instrumental', 'vocal', 'unknown', 'disabled'].map((status) => [status, report.filter((entry) => entry.status === status).length])) };
@@ -174,4 +384,22 @@ async function reviewTrack(music, groups, input, options = {}) {
   return entry;
 }
 
-module.exports = { ANALYSIS_VERSION, ANALYSIS_SETTINGS, MODEL_SHA256, analyzeTrack, cachePath, filterLibrary, fingerprint, readLibrary, writeLibrary, reviewTrack, summarizeFrames, trackStatus };
+module.exports = {
+  ANALYSIS_VERSION,
+  ANALYSIS_SETTINGS,
+  MODEL_SHA256,
+  UNIVERSAL_VOCAL_VERSION,
+  UNIVERSAL_SETTINGS,
+  RMVPE_SHA256,
+  analyzeTrack,
+  cachePath,
+  filterLibrary,
+  fingerprint,
+  getVocalModelStatus,
+  readLibrary,
+  resolveRmvpeModelPath,
+  writeLibrary,
+  reviewTrack,
+  summarizeFrames,
+  trackStatus,
+};

@@ -795,7 +795,7 @@ test('batch MVP renders Chinese paths, ducking, validation, and resume', async (
   assert.equal(changedTranscript.completed, 2);
   assert.equal(changedTranscript.skipped, 0);
   assert.equal(changedTranscript.results.find((item) => item.episode === '第2集').mood, '平静（叙事铺底）');
-  assert.match(await fs.readFile(csv, 'utf8'), /,0,\[\],0:00,0,local-context-music-v6,/);
+  assert.match(await fs.readFile(csv, 'utf8'), new RegExp(`,0,\\[\\],0:00,0,${require('../src/mvp').PLANNING_VERSION},`));
   await fs.writeFile(finalVideo, 'broken final output', 'utf8');
   const recoveredFinal = await runBatch({ strictInstrumental: false, ...options }, { log() {}, error() {} });
   assert.equal(recoveredFinal.completed, 1);

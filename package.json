@@ -1,93 +1,17 @@
 {
   "name": "short-drama-bgm-mvp",
-  "version": "0.2.18",
+  "version": "0.5.0",
   "private": true,
-  "description": "Local batch BGM generation MVP for short-drama videos.",
-  "main": "desktop/main.js",
+  "description": "Local offline short-drama auto-BGM workstation built with C# .NET 9 + Avalonia UI 11 and Node.js media orchestration.",
+  "main": "desktop/backend/rpc-bridge.js",
   "type": "commonjs",
   "scripts": {
     "start": "node src/cli.js",
     "test": "node --test",
-    "test:desktop-ui": "electron tools/check-workbench.cjs",
-    "desktop": "electron .",
-    "start:desktop": "electron .",
-    "dist:win": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows.ps1"
+    "ui:native": "dotnet run --project native-ui-cs/BgmStudio.csproj",
+    "dist:win": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native-windows.ps1"
   },
   "engines": {
     "node": ">=22.12.0"
-  },
-  "devDependencies": {
-    "electron": "^45.2.2",
-    "electron-builder": "^26.18.1"
-  },
-  "build": {
-    "appId": "com.bgmstudio.shortdrama",
-    "productName": "自动配背景音乐工作台",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "desktop/**/*",
-      "src/**/*",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "runtime/audio",
-        "to": "audio"
-      },
-      {
-        "from": "runtime/transcriber/bgm-transcriber",
-        "to": "transcriber"
-      },
-      {
-        "from": "runtime/ffmpeg",
-        "to": "ffmpeg"
-      },
-      {
-        "from": "runtime/model/small",
-        "to": "model/small"
-      },
-      {
-        "from": "THIRD_PARTY_NOTICES.md",
-        "to": "licenses/THIRD_PARTY_NOTICES.md"
-      },
-      {
-        "from": "LICENSE",
-        "to": "licenses/LICENSE"
-      },
-      {
-        "from": "licenses",
-        "to": "licenses"
-      }
-    ],
-    "win": {
-      "target": [
-        "nsis"
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "artifactName": "short-drama-bgm-setup-${version}.${ext}",
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "自动配背景音乐工作台",
-      "deleteAppDataOnUninstall": false
-    },
-    "publish": {
-      "provider": "github",
-      "owner": "crazyzhang277",
-      "repo": "short-drama-bgm"
-    },
-    "electronDist": "node_modules/electron/dist"
-  },
-  "overrides": {
-    "minimatch": "^11.0.1"
-  },
-  "dependencies": {
-    "@mediapipe/tasks-audio": "1.2.2",
-    "electron-updater": "6.8.12"
   }
 }

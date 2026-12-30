@@ -9,7 +9,10 @@ const path = require('node:path');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { AUDIO_EXTENSIONS, DEFAULT_TRANSITION_FADE_SECONDS, VIDEO_EXTENSIONS, inspectMusicCatalog, runBatch, scanMusic, scanVideos } = require('../../src/mvp');
-const { filterLibrary, readLibrary, writeLibrary, reviewTrack } = require('../../src/music-library');
+const { filterLibrary, getVocalModelStatus, readLibrary, writeLibrary, reviewTrack } = require('../../src/music-library');
+const { getSemanticModelStatus } = require('../../src/semantic-matcher');
+const { detectMultiModalScenes } = require('../../src/scene-detector');
+const { buildWebAiPrompt, parseWebAiPlan, loadStoryPlans, saveStoryPlans, SUBCAT_TO_LEGACY_MOOD } = require('../../src/story-planner');
 
 const DEFAULTS = {
   videos: '',
@@ -24,6 +27,10 @@ const DEFAULTS = {
   minTracksPerEpisode: 1,
   scenePriority: true,
   strictInstrumental: true,
+  useSemanticModel: true,
+  adaptiveLoudness: true,
+  smartCueIn: true,
+  planningMode: 'auto',
   preflightEnabled: true,
   autoDuck: true,
   maxTracksPerEpisode: 3,
@@ -123,6 +130,10 @@ async function assertRunConfig(input, runtime = {}) {
     transcripts: cleanPath(input?.transcripts) || null, modelPath: cleanPath(runtime.modelPath) || cleanPath(input?.modelPath) || DEFAULTS.modelPath,
     language: cleanPath(input?.language) || 'auto', transcribe: Boolean(input?.transcribe), mood: cleanPath(input?.mood) || null, autoDuck: input?.autoDuck === undefined ? DEFAULTS.autoDuck : input.autoDuck,
     strictInstrumental: input?.strictInstrumental === undefined ? DEFAULTS.strictInstrumental : input.strictInstrumental,
+    useSemanticModel: input?.useSemanticModel === undefined ? DEFAULTS.useSemanticModel : Boolean(input.useSemanticModel),
+    adaptiveLoudness: input?.adaptiveLoudness === undefined ? DEFAULTS.adaptiveLoudness : Boolean(input.adaptiveLoudness),
+    smartCueIn: input?.smartCueIn === undefined ? DEFAULTS.smartCueIn : Boolean(input.smartCueIn),
+    planningMode: ['auto', 'auto-only', 'web-ai'].includes(input?.planningMode) ? input.planningMode : DEFAULTS.planningMode,
     preflightEnabled: input?.preflightEnabled === undefined ? DEFAULTS.preflightEnabled : input.preflightEnabled,
     scenePriority: input?.scenePriority === undefined ? DEFAULTS.scenePriority : input.scenePriority,
     duckDb: asNumber(input?.duckDb, -10), fadeIn: Math.max(0, asNumber(input?.fadeIn, 2)), fadeOut: Math.max(0, asNumber(input?.fadeOut, 2)), freezeTail: cleanPath(input?.freezeTail) || '0:00',
@@ -277,6 +288,8 @@ async function inspectLibrary(input, progress, signal) {
     ffmpeg: input?.ffmpeg ?? DEFAULTS.ffmpeg,
     ffprobe: input?.ffprobe ?? DEFAULTS.ffprobe,
     vocalModelPath: input?.vocalModelPath,
+    rmvpeModelPath: input?.rmvpeModelPath,
+    transcriberExecutable: input?.transcriberExecutable,
     createAudioClassifier: input?.createAudioClassifier,
     libraryCacheDir: input?.libraryCacheDir,
   };
@@ -306,7 +319,8 @@ async function inspectLibrary(input, progress, signal) {
   }
   const musicGroups = [...groups].map(([mood, tracks]) => ({ mood, count: tracks.length, usable: tracks.filter((file) => inspected.files.find((entry) => entry.file === file)?.playable && vocal.metadata.get(file)?.eligible).length }));
   const files = inspected.files.map((entry) => ({ ...vocal.metadata.get(entry.file), ...entry, reason: entry.reason || vocal.metadata.get(entry.file)?.reason || '', eligible: Boolean(entry.playable && vocal.metadata.get(entry.file)?.eligible), fileUrl: pathToFileURL(entry.file).href, tooShort: Number.isFinite(entry.duration) && entry.duration < 2 }));
-  return { total: inspected.checked, usable: files.filter((entry) => entry.eligible).length, playable: files.filter((entry) => entry.playable).length, counts: vocal.counts, strictInstrumental: config.strictInstrumental !== false, musicGroups, emptyDirectories: directories.filter((name) => !groups.has(name)), unavailableMoods: musicGroups.filter((group) => !group.usable).map((group) => group.mood), duplicates, files, checkedAt: new Date().toISOString() };
+  const usedTopDirs = new Set([...groups.values()].flat().map((file) => path.relative(path.resolve(music), file).split(path.sep)[0]));
+  return { total: inspected.checked, usable: files.filter((entry) => entry.eligible).length, playable: files.filter((entry) => entry.playable).length, counts: vocal.counts, strictInstrumental: config.strictInstrumental !== false, musicGroups, emptyDirectories: directories.filter((name) => !groups.has(name) && !usedTopDirs.has(name)), unavailableMoods: musicGroups.filter((group) => !group.usable).map((group) => group.mood), duplicates, files, checkedAt: new Date().toISOString() };
 }
 
 async function reviewMusicTrack(input = {}) {
@@ -522,5 +536,93 @@ function getInfo(runtime = {}) {
   for (const key of ['modelPath', 'ffmpeg', 'ffprobe']) if (runtime[key]) defaults[key] = runtime[key];
   return { defaults, bundledRuntime: Boolean(runtime.modelPath), running: Boolean(activeRun), run: runSnapshot(), logs: [...runLogs], node: process.version, electron: process.versions.electron || '' };
 }
-module.exports = { checkMusicLibrary, reviewMusicTrack, stopLibraryAnalysis, diagnostics, episodeDetail, getInfo, inspectBatch, resolveImport, startBatch, stopBatch };
+
+async function getSharedModelsStatus(input = {}, runtime = {}) {
+  const whisper = await modelInfo(cleanPath(runtime.modelPath) || cleanPath(input.modelPath) || DEFAULTS.modelPath);
+  const vocal = getVocalModelStatus({ rmvpeModelPath: runtime.rmvpeModelPath, vocalModelPath: runtime.vocalModelPath, transcriberExecutable: runtime.transcriberExecutable });
+  const semantic = getSemanticModelStatus(runtime.semanticModelDir || cleanPath(input.semanticModelDir), { transcriberExecutable: runtime.transcriberExecutable });
+  return { whisper, vocal, semantic };
+}
+
+async function exportWebAiPrompt(input = {}, runtime = {}) {
+  const videosPath = cleanPath(input.videos);
+  const outputPath = cleanPath(input.output);
+  const transcriptsDir = cleanPath(input.transcripts);
+  const musicPath = cleanPath(input.music);
+  if (!videosPath) throw new Error('请先选择视频目录');
+  const allVideos = await scanVideos(videosPath);
+  const wanted = Array.isArray(input.episodes) && input.episodes.length ? new Set(input.episodes.map(String)) : null;
+  const selectedVideos = wanted ? allVideos.filter((v) => wanted.has(path.parse(v).name)) : allVideos;
+  if (!selectedVideos.length) throw new Error('没有选中可导出的视频集数');
+
+  const state = outputPath ? await readJson(path.join(outputPath, '.mvp-state.json'), { episodes: {} }) : { episodes: {} };
+  const episodesMap = stateEpisodes(state);
+  let availableSubcategories = Object.keys(SUBCAT_TO_LEGACY_MOOD);
+  if (musicPath) {
+    try {
+      const groups = await scanMusic(musicPath);
+      const fine = [...groups.keys()].filter((k) => /^\d{2}[a-z]?_/.test(k));
+      if (fine.length >= 4) availableSubcategories = fine;
+    } catch { /* fallback to default taxonomy */ }
+  }
+
+  const episodes = [];
+  const missingTranscripts = [];
+  const ffmpeg = cleanPath(runtime.ffmpeg) || cleanPath(input.ffmpeg) || DEFAULTS.ffmpeg;
+  for (const video of selectedVideos) {
+    const episode = path.parse(video).name;
+    const saved = episodesMap[path.resolve(video)] || Object.values(episodesMap).find((e) => e.episode === episode) || {};
+    let transcript = [];
+    const trCandidates = [
+      saved.transcriptPath,
+      outputPath ? path.join(outputPath, `${episode}_transcript.json`) : '',
+      transcriptsDir ? path.join(transcriptsDir, `${episode}.json`) : '',
+      transcriptsDir ? path.join(transcriptsDir, `${episode}_transcript.json`) : '',
+    ].filter(Boolean);
+    for (const cand of trCandidates) {
+      const raw = await readJson(cand, null);
+      if (raw) {
+        transcript = Array.isArray(raw) ? raw : raw.segments || [];
+        if (transcript.length) break;
+      }
+    }
+    if (!transcript.length) missingTranscripts.push(episode);
+    let sceneCuts = saved.analysis?.sceneCandidates || [];
+    let duration = Number(saved.duration) || (transcript.length ? Number(transcript.at(-1).end) : 0);
+    if (!sceneCuts.length && input.detectScenesIfMissing !== false) {
+      try {
+        const detected = await detectMultiModalScenes(video, duration || 120, { ffmpeg, hasAudio: true }, transcript);
+        sceneCuts = detected.cuts || [];
+        if (!duration && detected.frames?.length) duration = detected.frames.at(-1).time;
+      } catch { /* optional enrichment */ }
+    }
+    episodes.push({ episode, duration, transcript, sceneCuts });
+  }
+  const prompt = buildWebAiPrompt({ episodes, availableSubcategories });
+  return { prompt, episodeCount: episodes.length, missingTranscripts };
+}
+
+async function importWebAiPlan(input = {}) {
+  const outputPath = cleanPath(input.output);
+  if (!outputPath) throw new Error('请先选择输出目录，用于保存网页 AI 配乐方案');
+  const parsed = parseWebAiPlan(input.rawText);
+  const plans = await saveStoryPlans(outputPath, parsed.episodes);
+  return { ...parsed, plans };
+}
+
+async function getWebAiPlans(input = {}) {
+  const outputPath = cleanPath(input.output);
+  if (!outputPath) return { plans: {}, count: 0 };
+  const plans = await loadStoryPlans(outputPath);
+  return { plans, count: Object.keys(plans).length };
+}
+
+async function clearWebAiPlans(input = {}) {
+  const outputPath = cleanPath(input.output);
+  if (!outputPath) return { cleared: true };
+  await fs.unlink(path.join(path.resolve(outputPath), '.story-plans.json')).catch(() => {});
+  return { cleared: true };
+}
+
+module.exports = { checkMusicLibrary, reviewMusicTrack, stopLibraryAnalysis, diagnostics, episodeDetail, getInfo, getSharedModelsStatus, exportWebAiPrompt, importWebAiPlan, getWebAiPlans, clearWebAiPlans, inspectBatch, resolveImport, startBatch, stopBatch };
 
