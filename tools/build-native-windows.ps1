@@ -121,17 +121,8 @@ try { $sha512 = [Convert]::ToBase64String($sha.ComputeHash($stream)) }
 finally { $stream.Dispose(); $sha.Dispose() }
 
 $releaseDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
-$latestYml = @"
-version: $version
-files:
-  - url: $installerName
-    sha512: $sha512
-    size: $($installerInfo.Length)
-path: $installerName
-sha512: $sha512
-releaseDate: '$releaseDate'
-"@
-Set-Content -LiteralPath (Join-Path $root 'release\latest.yml') -Value $latestYml -Encoding UTF8
+$latestYml = "version: $version`nfiles:`n  - url: $installerName`n    sha512: $sha512`n    size: $($installerInfo.Length)`npath: $installerName`nsha512: $sha512`nreleaseDate: '$releaseDate'`n"
+[IO.File]::WriteAllText((Join-Path $root 'release\latest.yml'), $latestYml, [Text.UTF8Encoding]::new($false))
 
 $sizeMb = [Math]::Round($installerInfo.Length / 1MB, 1)
 Write-Host "==> Built installer: $installerOut ($sizeMb MB)" -ForegroundColor Green
