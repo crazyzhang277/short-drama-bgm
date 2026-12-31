@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BGM Studio · 短剧自动配背景音乐</title>
+<meta name="description" content="拖入整季短剧，自动听台词、认换场、挑纯音乐、压人声，一键批量出成片。Windows 桌面软件，完全离线，免费开源。">
+<meta name="theme-color" content="#F3F4F6">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="BGM Studio · 短剧自动配背景音乐">
+<meta property="og:description" content="剧情走到哪，音乐就跟到哪。完全离线，免费开源。">
+<meta property="og:image" content="https://crazyzhang277.github.io/short-drama-bgm/images/main.png">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js');try{if(localStorage.getItem('theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="28" height="28"><span>BGM Studio</span></a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#how">怎么用</a><a href="#features">能做什么</a><a href="#screens">界面</a><a href="#faq">常见问题</a>
+    </nav>
+    <div class="nav-act">
+      <a class="icon-btn" href="https://github.com/crazyzhang277/short-drama-bgm" target="_blank" rel="noopener" aria-label="GitHub 源码">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+      </a>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="切换深浅色">
+        <svg class="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+      <a class="btn btn-ink btn-sm" data-dl href="https://github.com/crazyzhang277/short-drama-bgm/releases/download/v0.5.0/short-drama-bgm-setup-0.5.0.exe">下载</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ============ HERO ============ -->
+<section class="hero" id="top">
+  <div class="wrap hero-copy">
+    <a class="pill fade-up" data-rel href="https://github.com/crazyzhang277/short-drama-bgm/releases/latest" target="_blank" rel="noopener">
+      <span class="dot"></span><span class="mono" data-version>v0.5.0</span><span>原生重写 · 更轻更快</span>
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <h1 class="h1">
+      <span class="line"><span>剧情走到哪，</span></span>
+      <span class="line"><span>音乐就<em>跟到哪<svg viewBox="0 0 180 18" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M2 11 C 22 2, 38 18, 58 9 S 94 2, 114 10 S 150 18, 178 7"/></svg></em>。</span></span>
+    </h1>
+    <p class="lead fade-up" style="--d:.35s">拖入整季短剧，自动听台词、认换场、挑纯音乐，<br class="br">一键批量出成片。</p>
+    <div class="cta-row fade-up" style="--d:.5s">
+      <a class="btn btn-ink btn-lg" data-dl href="https://github.com/crazyzhang277/short-drama-bgm/releases/download/v0.5.0/short-drama-bgm-setup-0.5.0.exe">
+        <svg class="i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
+        下载 Windows 版<span class="btn-meta mono" data-size> · 852 MB</span>
+      </a>
+      <a class="btn btn-ghost btn-lg" href="#how">看看怎么用</a>
+    </div>
+    <ul class="ticks mono fade-up" style="--d:.65s"><li>完全离线</li><li>免费开源</li><li>不用装环境</li></ul>
+  </div>
+
+  <div class="stage wrap-wide fade-up" style="--d:.55s">
+    <div class="app" id="demo" role="img" aria-label="软件时间轴界面演示：随剧情自动切换配乐">
+      <div class="app-bar">
+        <img src="assets/icon.png" alt=""><span>自动配背景音乐工作台</span>
+        <span class="win"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span>
+      </div>
+      <div class="app-body">
+        <aside class="app-side">
+          <div class="side-brand"><img src="assets/icon.png" alt=""><div><b>BGM Studio</b><small class="mono" data-version>v0.5.0</small></div></div>
+          <ul><li>工作台</li><li>AI 协同</li><li class="on">时间轴</li><li>对白本</li><li>设置</li></ul>
+          <div class="side-foot"><i class="ok-dot"></i>本地离线</div>
+        </aside>
+        <div class="app-main">
+          <div class="app-head">
+            <b>时间轴</b><span class="select">EP01_豪门反转开场</span>
+            <span class="meter mono" id="dMeter"><i class="mini-eq"><b></b><b></b><b></b></i><span id="dMeterT">音乐 0 dB</span></span>
+          </div>
+          <div class="app-grid">
+            <div class="monitor">
+              <div class="frame-wrap">
+                <div class="frame" id="dFrame" data-s="0">
+                  <div class="scene s1"><i class="fig f1"></i><i class="fig f2"></i></div>
+                  <div class="scene s2"><i class="fig f1"></i></div>
+                  <div class="scene s3"><i class="fig f1"></i><i class="fig f2"></i></div>
+                  <span class="flash" id="dFlash"></span>
+                  <span class="scene-tag mono" id="dScene">SC01 · 董事会议室</span>
+                  <p class="caption" id="dCap"></p>
+                </div>
+              </div>
+              <div class="ctrl">
+                <i class="play"></i><span class="mono" id="dTime">00:00 / 01:32</span>
+                <div class="bar"><i id="dBar"></i></div>
+              </div>
+            </div>
+            <div class="segs" id="dSegs">
+              <div class="segs-h">配乐分段</div>
+              <div class="seg" data-c="amber"><div><b>紧张悬疑</b><span class="mono">00:00 – 00:32</span></div><small class="mono">Shadow_Pulse_Inst.wav</small><p>开场暗流涌动</p><i></i></div>
+              <div class="seg" data-c="red"><div><b>冲突爆发</b><span class="mono">00:32 – 01:08</span></div><small class="mono">Impact_Brass_Inst.wav</small><p>00:32 换场，情绪骤升</p><i></i></div>
+              <div class="seg" data-c="rose"><div><b>温情收尾</b><span class="mono">01:08 – 01:32</span></div><small class="mono">Warm_Piano_Inst.wav</small><p>反转落定，钢琴收尾</p><i></i></div>
+            </div>
+          </div>
+          <div class="tracks">
+            <div class="ruler mono" id="dRuler"></div>
+            <div class="row"><span class="lab">对白</span><div class="lane" id="lDia"></div></div>
+            <div class="row tall"><span class="lab">配乐</span><div class="lane" id="lBgm"></div></div>
+            <div class="row"><span class="lab">避让</span><div class="lane" id="lDuck"></div></div>
+            <div class="ov" id="dOv"><span class="ph" id="dPh"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW ============ -->
+<section class="sec" id="how">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">三步搞定</span>
+      <h2 class="h2">拖进来，点开始，<br>拿成片。</h2>
+    </div>
+    <ol class="steps reveal">
+      <li class="step">
+        <span class="step-n"><svg viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6M9 13h6"/></svg></span>
+        <span class="no mono">01</span><h3>拖进来</h3><p>整季视频文件夹 + 你的纯音乐曲库。</p>
+        <div class="tags"><span>文件夹</span><span>单集</span><span>曲库</span></div>
+      </li>
+      <li class="step">
+        <span class="step-n"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2Z"/><path d="M19 3v4M17 5h4"/></svg></span>
+        <span class="no mono">02</span><h3>点开始</h3><p>软件自己看、自己听、自己挑。</p>
+        <div class="tags run"><span>听台词</span><span>认换场</span><span>挑音乐</span><span>混音</span></div>
+      </li>
+      <li class="step">
+        <span class="step-n"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2.5"/><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"/></svg></span>
+        <span class="no mono">03</span><h3>拿成片</h3><p>成片视频或纯配乐音频，按需选。</p>
+        <div class="tags"><span>成片 MP4</span><span>配乐 WAV</span></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section class="sec sec-alt" id="features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">能做什么</span>
+      <h2 class="h2">像剪辑师一样配乐，<br>只是快得多。</h2>
+    </div>
+
+    <div class="bento">
+      <article class="card wide span4 reveal">
+        <div class="card-copy"><span class="k mono">01</span><h3>按剧情选曲</h3><p>读懂每句台词的情绪。打脸配爽感，告白配温柔。</p></div>
+        <div class="viz">
+          <div class="story">
+            <p class="quote" id="qText">“你以为签了字，林家就是你的了？”</p>
+            <svg class="flow-arrow" viewBox="0 0 60 12"><path d="M0 6h54"/><path d="m50 1 6 5-6 5"/></svg>
+            <span class="mood" id="qMood" data-c="amber"><i class="mini-eq"><b></b><b></b><b></b></i><span>悬疑铺垫</span></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card span2 reveal" style="--d:.08s">
+        <div class="card-copy"><span class="k mono">02</span><h3>换场就换歌</h3><p>镜头一换场，音乐跟着换。正反打不误切。</p></div>
+        <div class="viz">
+          <div class="cutviz">
+            <div class="film"><i class="fa"></i><i class="fa"></i><i class="fb"></i><i class="fb"></i><i class="fc"></i><i class="fc"></i></div>
+            <div class="mus"><i data-c="amber"></i><i data-c="red"></i><i data-c="rose"></i></div>
+            <span class="cutmark c1"></span><span class="cutmark c2"></span><span class="scan"></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card span2 reveal">
+        <div class="card-copy"><span class="k mono">03</span><h3>只用纯音乐</h3><p>带歌词、哼唱的曲子自动跳过，不和台词打架。</p></div>
+        <div class="viz">
+          <ul class="tracklist">
+            <li class="ok"><i class="wf"></i><span class="mono">Rain_Cello.wav</span><em>纯音乐</em></li>
+            <li class="no"><i class="wf"></i><span class="mono">Love_Song.mp3</span><em>有人声</em></li>
+            <li class="ok"><i class="wf"></i><span class="mono">Tension_Strings.wav</span><em>纯音乐</em></li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="card wide span4 reveal" style="--d:.08s">
+        <div class="card-copy"><span class="k mono">04 · 可选</span><h3>说话时音乐让一让</h3><p>有人说话，音乐自动压低；说完，再回来。</p></div>
+        <div class="viz">
+          <div class="duckviz">
+            <span class="bubble">“今天谁也别想走！”</span>
+            <div class="eq-wall" id="eqWall"></div>
+            <span class="db mono"><span class="lv0">音乐 0 dB</span><span class="lv1">音乐 −10 dB</span></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card span3 reveal">
+        <div class="card-copy"><span class="k mono">05</span><h3>免费 AI 当导演</h3><p>导出剧情包贴给网页版 AI，拿回配乐方案，一键套用。</p></div>
+        <div class="viz">
+          <div class="aiflow">
+            <span class="node"><svg viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8"/></svg>剧情包</span>
+            <span class="pipe"><i></i></span>
+            <span class="ais" id="aiChips"><b class="on">DeepSeek</b><b>豆包</b><b>Kimi</b><b>Gemini</b></span>
+            <span class="pipe"><i></i></span>
+            <span class="node"><span class="mono brace">{ }</span>方案</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card span3 reveal" style="--d:.08s">
+        <div class="card-copy"><span class="k mono">06</span><h3>视频不出电脑</h3><p>三个 AI 模型都装在本机。断网也能用。</p></div>
+        <div class="viz">
+          <div class="models">
+            <div class="m"><i class="ok-dot"></i><b>听台词</b><span class="mono">Whisper</span><em class="mono">463.7 MB</em></div>
+            <div class="m"><i class="ok-dot"></i><b>辨人声</b><span class="mono">RMVPE + VAD</span><em class="mono">就绪</em></div>
+            <div class="m"><i class="ok-dot"></i><b>懂剧情</b><span class="mono">MiniLM</span><em class="mono">129.1 MB</em></div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SCREENS ============ -->
+<section class="sec" id="screens">
+  <div class="wrap">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">界面</span>
+      <h2 class="h2">浅色专注，暗色沉浸。</h2>
+    </div>
+    <div class="seg-ctl reveal" role="tablist" aria-label="界面预览">
+      <i class="seg-thumb"></i>
+      <button class="on" type="button" role="tab" aria-selected="true" data-shot="0">工作台 · 浅色</button>
+      <button type="button" role="tab" aria-selected="false" data-shot="1">时间轴 · 暗色</button>
+    </div>
+    <div class="shot reveal" id="shot" data-shot="0">
+      <img src="images/main.png" alt="工作台主界面（浅色）" width="1360" height="860" loading="lazy">
+      <img src="images/timeline-dark.png" alt="多轨时间轴（暗色）" width="1360" height="860" loading="lazy">
+    </div>
+  </div>
+</section>
+
+<!-- ============ SPECS ============ -->
+<section class="sec sec-alt">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">装上就能用</span>
+      <h2 class="h2">运行环境和模型，<br>都已经装在里面了。</h2>
+    </div>
+    <dl class="specs reveal">
+      <div><dt>系统</dt><dd>Windows 10 / 11 · 64 位</dd></div>
+      <div><dt>环境</dt><dd>零依赖，双击安装</dd></div>
+      <div><dt>显卡</dt><dd>不需要，纯 CPU</dd></div>
+      <div><dt>网络</dt><dd>全程离线</dd></div>
+      <div><dt>视频</dt><dd class="mono">mp4 mov mkv webm avi m4v</dd></div>
+      <div><dt>音乐</dt><dd class="mono">wav mp3 m4a aac flac ogg opus</dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="sec" id="faq">
+  <div class="wrap faq-wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">常见问题</span>
+      <h2 class="h2">还有疑问？</h2>
+    </div>
+    <div class="faq reveal">
+      <details><summary>安装时提示“Windows 已保护你的电脑”？<i></i></summary><p>点 <b>更多信息 → 仍要运行</b> 即可。安装包没有做商业签名，代码全部开源可查。</p></details>
+      <details><summary>旧版怎么升级？<i></i></summary><p>在旧版 <b>关于</b> 页点检查更新，或直接下载新安装包覆盖安装。设置和作品都会保留。</p></details>
+      <details><summary>要联网或者付费吗？<i></i></summary><p>都不用。识别全部在本机完成；AI 协同用的是网页版免费 AI，复制粘贴就行。</p></details>
+      <details><summary>曲库要怎么整理？<i></i></summary><p>按情绪分文件夹放纯音乐，比如“紧张悬疑”“冲突爆发”“温情收尾”。没分类的会进默认池。</p></details>
+      <details><summary>安装包为什么这么大？<i></i></summary><p>里面带了运行环境和 3 个离线 AI 模型，装好即用，之后不用再下载任何东西。</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DOWNLOAD ============ -->
+<section class="sec final" id="download">
+  <div class="wrap">
+    <div class="device reveal">
+      <div class="grille" aria-hidden="true">
+        <div class="logo-eq"><i></i><i></i><i></i></div>
+      </div>
+      <div class="device-r">
+        <div class="lcd mono">
+          <span>BGM STUDIO · WINDOWS x64</span>
+          <b data-version>v0.5.0</b>
+          <small><span data-size2>约 852 MB</span> · <span data-date>2026-12-30</span><i class="caret"></i></small>
+        </div>
+        <h2 class="h2">现在就给你的剧<br>配上音乐。</h2>
+        <a class="btn btn-ink btn-xl" data-dl href="https://github.com/crazyzhang277/short-drama-bgm/releases/download/v0.5.0/short-drama-bgm-setup-0.5.0.exe">
+          <svg class="i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>
+          下载安装包
+        </a>
+        <a class="link" data-rel href="https://github.com/crazyzhang277/short-drama-bgm/releases" target="_blank" rel="noopener">历史版本与更新说明 →</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="22" height="22"><span>BGM Studio</span></a>
+    <nav>
+      <a href="https://github.com/crazyzhang277/short-drama-bgm" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/crazyzhang277/short-drama-bgm/releases" target="_blank" rel="noopener">版本</a>
+      <a href="https://github.com/crazyzhang277/short-drama-bgm/issues" target="_blank" rel="noopener">反馈</a>
+    </nav>
+    <span class="mono muted">MIT License</span>
+  </div>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>
