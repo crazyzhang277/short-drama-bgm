@@ -329,3 +329,49 @@ test('hidden cache fingerprints prevent cross-drama mixups, auto-clean on new fo
   assert.equal((await getCacheInfo({ output })).files, 0);
   assert.equal(await fs.readFile(path.join(output, '16_final.mp4'), 'utf8'), 'keep-user-rendered-video');
 });
+
+test('inspectBatch normalizes object trackCount/null tracks and episodeDetail maps track/reason for C# DTO compatibility', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-dto-compat-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const videos = path.join(root, 'videos');
+  const output = path.join(root, 'output');
+  await Promise.all([fs.mkdir(videos), fs.mkdir(output)]);
+  const videoPath = path.join(videos, 'ep01.mov');
+  await fs.writeFile(videoPath, 'placeholder');
+  await fs.writeFile(
+    path.join(output, 'ep01_timeline.csv'),
+    '\uFEFFepisode,segment,start_sec,end_sec,bgm_file,mood,selection_reason,duck_segments,freeze_tail,freeze_tail_sec\nep01,1,0,15,"01_紧张\\pulse.wav",01_紧张,"转场切换","[{""start"":2.5,""end"":6.0}]",0:00,0\n',
+    'utf8',
+  );
+  await fs.writeFile(path.join(output, '.mvp-state.json'), JSON.stringify({
+    episodes: {
+      [path.resolve(videoPath)]: {
+        episode: 'ep01',
+        videoPath,
+        status: 'completed',
+        duration: 15,
+        mood: '01_紧张',
+        moods: ['01_紧张', null, ''],
+        tracks: [null, 'C:\\music\\pulse.wav'],
+        timelinePath: path.join(output, 'ep01_timeline.csv'),
+        analysis: {
+          trackCount: { minimum: 1, maximum: 3, actual: 2, segments: 2, met: true, exceededBy: 0, warning: '' },
+          sceneCandidates: [{ time: 7.5, score: 42.1, reason: '场景切变' }],
+        },
+      },
+    },
+  }), 'utf8');
+
+  const batch = await inspectBatch({ videos, output, music: '', preflightEnabled: false });
+  assert.equal(batch.rows.length, 1);
+  assert.equal(batch.rows[0].trackCount, 2);
+  assert.deepEqual(batch.rows[0].tracks, ['C:\\music\\pulse.wav']);
+  assert.deepEqual(batch.rows[0].moods, ['01_紧张']);
+
+  const detail = await episodeDetail({ output, episode: 'ep01' });
+  assert.equal(detail.timeline.length, 1);
+  assert.equal(detail.timeline[0].track, '01_紧张\\pulse.wav');
+  assert.equal(detail.timeline[0].reason, '转场切换');
+  assert.equal(detail.timeline[0].duckSegments[0].start, 2.5);
+  assert.equal(detail.finalVideoPath, path.join(output, 'ep01_final.mov'));
+});

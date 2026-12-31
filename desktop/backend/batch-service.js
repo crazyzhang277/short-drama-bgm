@@ -311,6 +311,17 @@ function summaryByEpisode(summary) {
 
 function stateEpisodes(state) { return state?.episodes && typeof state.episodes === 'object' ? state.episodes : {}; }
 
+function resolveTrackCount(item) {
+  const tc = item?.analysis?.trackCount ?? item?.trackCount;
+  if (typeof tc === 'number' && Number.isFinite(tc)) return tc;
+  if (tc && typeof tc === 'object') {
+    if (Number.isFinite(tc.actual)) return tc.actual;
+    if (Number.isFinite(tc.segments)) return tc.segments;
+  }
+  const tracks = Array.isArray(item?.tracks) ? item.tracks.filter(Boolean) : (item?.track ? [item.track] : []);
+  return tracks.length > 0 ? new Set(tracks).size : null;
+}
+
 async function inspectBatch(input = {}) {
   const config = { ...DEFAULTS, ...input };
   if (typeof config.preflightEnabled !== 'boolean') throw new Error('开始前检测必须使用开关值');
@@ -357,9 +368,9 @@ async function inspectBatch(input = {}) {
       status: item.status || 'pending',
       duration: Number.isFinite(Number(item.duration)) ? Number(item.duration) : null,
       mood: item.mood || '',
-      moods: item.moods || [],
-      trackCount: item.analysis?.trackCount,
-      tracks: item.tracks || (item.track ? [item.track] : []),
+      moods: (Array.isArray(item.moods) ? item.moods : []).filter(Boolean),
+      trackCount: resolveTrackCount(item),
+      tracks: (Array.isArray(item.tracks) ? item.tracks : (item.track ? [item.track] : [])).filter(Boolean),
       outputAudio: item.outputAudio !== false,
       outputVideo: item.outputVideo !== false,
       outputTimeline: item.outputTimeline !== false,
@@ -447,8 +458,12 @@ async function inspectLibrary(input, progress, signal) {
       else hashes.set(digest, entry.file);
     } catch { entry.playable = false; entry.reason = '文件无法读取'; }
   }
+  const fileToMood = new Map();
+  for (const [mood, tracks] of groups) {
+    for (const file of tracks) fileToMood.set(file, mood);
+  }
   const musicGroups = [...groups].map(([mood, tracks]) => ({ mood, count: tracks.length, usable: tracks.filter((file) => inspected.files.find((entry) => entry.file === file)?.playable && vocal.metadata.get(file)?.eligible).length }));
-  const files = inspected.files.map((entry) => ({ ...vocal.metadata.get(entry.file), ...entry, reason: entry.reason || vocal.metadata.get(entry.file)?.reason || '', eligible: Boolean(entry.playable && vocal.metadata.get(entry.file)?.eligible), fileUrl: pathToFileURL(entry.file).href, tooShort: Number.isFinite(entry.duration) && entry.duration < 2 }));
+  const files = inspected.files.map((entry) => ({ ...vocal.metadata.get(entry.file), ...entry, mood: fileToMood.get(entry.file) || '', reason: entry.reason || vocal.metadata.get(entry.file)?.reason || '', eligible: Boolean(entry.playable && vocal.metadata.get(entry.file)?.eligible), fileUrl: pathToFileURL(entry.file).href, tooShort: Number.isFinite(entry.duration) && entry.duration < 2 }));
   const usedTopDirs = new Set([...groups.values()].flat().map((file) => path.relative(path.resolve(music), file).split(path.sep)[0]));
   return { total: inspected.checked, usable: files.filter((entry) => entry.eligible).length, playable: files.filter((entry) => entry.playable).length, counts: vocal.counts, strictInstrumental: config.strictInstrumental !== false, musicGroups, emptyDirectories: directories.filter((name) => !groups.has(name) && !usedTopDirs.has(name)), unavailableMoods: musicGroups.filter((group) => !group.usable).map((group) => group.mood), duplicates, files, checkedAt: new Date().toISOString() };
 }
@@ -560,7 +575,8 @@ async function episodeDetail(input = {}) {
   const transcriptPath = (publicTranscriptPath && await exists(publicTranscriptPath))
     ? publicTranscriptPath
     : (cacheValid && await exists(cachedTranscriptPath) ? cachedTranscriptPath : '');
-  const finalVideoPath = stateEntry.outputVideo === false ? '' : confineArtifactPath(output, stateEntry.finalVideoPath, `${episode}_final.mp4`, VIDEO_EXTENSIONS);
+  const finalExt = path.extname(stateEntry.videoPath || '').toLowerCase() || '.mp4';
+  const finalVideoPath = stateEntry.outputVideo === false ? '' : confineArtifactPath(output, stateEntry.finalVideoPath, `${episode}_final${finalExt}`, VIDEO_EXTENSIONS);
   const finalVideoExists = await exists(finalVideoPath);
   const timeline = timelinePath ? parseCsv(await fs.readFile(timelinePath, 'utf8')) : [];
   const transcriptRaw = transcriptPath ? await readJson(transcriptPath, null) : null;
@@ -581,11 +597,14 @@ async function episodeDetail(input = {}) {
     timelinePath: await exists(timelinePath) ? timelinePath : '',
     transcriptPath: await exists(transcriptPath) ? transcriptPath : '',
     audioUrl: await exists(outputPath) ? pathToFileURL(outputPath).href : '',
-    timeline: timeline.map((item) => ({
+    timeline: timeline.map((item, index) => ({
       ...item,
-      segment: Number(item.segment),
-      start: Number(item.start_sec),
-      end: Number(item.end_sec),
+      segment: Number.isFinite(Number(item.segment)) ? Number(item.segment) : index + 1,
+      start: Number.isFinite(Number(item.start_sec)) ? Number(item.start_sec) : 0,
+      end: Number.isFinite(Number(item.end_sec)) ? Number(item.end_sec) : 0,
+      mood: item.mood || '',
+      track: item.track || item.bgm_file || '',
+      reason: item.reason || item.selection_reason || '',
       duckSegments: (() => {
         try { return JSON.parse(item.duck_segments || '[]'); } catch { return []; }
       })(),

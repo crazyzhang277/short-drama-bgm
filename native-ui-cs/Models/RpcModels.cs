@@ -1,12 +1,127 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace BgmStudio.Models;
 
+/// <summary>
+/// Tolerates either a JSON integer (e.g. 2) or a backend trackCount summary object ({ actual: 2, segments: 2, ... }).
+/// </summary>
+public sealed class FlexibleNullableIntConverter : JsonConverter<int?>
+{
+    public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Null:
+                return null;
+            case JsonTokenType.Number:
+                if (reader.TryGetInt32(out var i)) return i;
+                if (reader.TryGetDouble(out var d) && double.IsFinite(d)) return (int)Math.Round(d);
+                return null;
+            case JsonTokenType.String:
+                return int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                    ? parsed : null;
+            case JsonTokenType.StartObject:
+                using (var doc = JsonDocument.ParseValue(ref reader))
+                {
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("actual", out var actual) && actual.ValueKind == JsonValueKind.Number && actual.TryGetInt32(out var a))
+                        return a;
+                    if (root.TryGetProperty("segments", out var segs) && segs.ValueKind == JsonValueKind.Number && segs.TryGetInt32(out var s))
+                        return s;
+                    return null;
+                }
+            default:
+                reader.Skip();
+                return null;
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
+    {
+        if (value.HasValue) writer.WriteNumberValue(value.Value);
+        else writer.WriteNullValue();
+    }
+}
+
+/// <summary>
+/// Tolerates JSON string, number, or boolean values and converts them to string.
+/// </summary>
+public sealed class FlexibleStringConverter : JsonConverter<string?>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        return reader.TokenType switch
+        {
+            JsonTokenType.Null => null,
+            JsonTokenType.String => reader.GetString(),
+            JsonTokenType.Number => reader.TryGetInt64(out var l)
+                ? l.ToString(CultureInfo.InvariantCulture)
+                : reader.GetDouble().ToString(CultureInfo.InvariantCulture),
+            JsonTokenType.True => "true",
+            JsonTokenType.False => "false",
+            _ => SkipAndReturnNull(ref reader),
+        };
+    }
+
+    private static string? SkipAndReturnNull(ref Utf8JsonReader reader)
+    {
+        reader.Skip();
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+    {
+        if (value is null) writer.WriteNullValue();
+        else writer.WriteStringValue(value);
+    }
+}
+
+/// <summary>
+/// Accepts both [[start, end], ...] and [{"start": s, "end": e}, ...] ducking interval arrays.
+/// </summary>
+public sealed class FlexibleDuckSegmentsConverter : JsonConverter<List<List<double>>?>
+{
+    public override List<List<double>>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null) return null;
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        var result = new List<List<double>>();
+        using var doc = JsonDocument.ParseValue(ref reader);
+        foreach (var item in doc.RootElement.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Array && item.GetArrayLength() >= 2)
+            {
+                if (item[0].ValueKind == JsonValueKind.Number && item[1].ValueKind == JsonValueKind.Number)
+                    result.Add([item[0].GetDouble(), item[1].GetDouble()]);
+            }
+            else if (item.ValueKind == JsonValueKind.Object)
+            {
+                if (item.TryGetProperty("start", out var s) && s.ValueKind == JsonValueKind.Number &&
+                    item.TryGetProperty("end", out var e) && e.ValueKind == JsonValueKind.Number)
+                    result.Add([s.GetDouble(), e.GetDouble()]);
+            }
+        }
+        return result;
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<List<double>>? value, JsonSerializerOptions options)
+    {
+        JsonSerializer.Serialize(writer, value, options);
+    }
+}
+
 public sealed class AppInfoResult
 {
-    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.0";
+    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.1";
     [JsonPropertyName("bundledRuntime")] public bool BundledRuntime { get; set; }
     [JsonPropertyName("running")] public bool Running { get; set; }
     [JsonPropertyName("node")] public string Node { get; set; } = "";
@@ -87,7 +202,9 @@ public sealed class EpisodeRowDto
     [JsonPropertyName("duration")] public double? Duration { get; set; }
     [JsonPropertyName("mood")] public string Mood { get; set; } = "";
     [JsonPropertyName("moods")] public List<string> Moods { get; set; } = [];
-    [JsonPropertyName("trackCount")] public int? TrackCount { get; set; }
+    [JsonPropertyName("trackCount")]
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
+    public int? TrackCount { get; set; }
     [JsonPropertyName("tracks")] public List<string> Tracks { get; set; } = [];
     [JsonPropertyName("outputPath")] public string OutputPath { get; set; } = "";
     [JsonPropertyName("finalVideoPath")] public string FinalVideoPath { get; set; } = "";
@@ -148,8 +265,12 @@ public sealed class MusicTrackDto
     [JsonPropertyName("playable")] public bool Playable { get; set; }
     [JsonPropertyName("duration")] public double? Duration { get; set; }
     [JsonPropertyName("cueIn")] public double? CueIn { get; set; }
-    [JsonPropertyName("intensity")] public string? Intensity { get; set; }
+    [JsonPropertyName("intensity")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Intensity { get; set; }
     [JsonPropertyName("review")] public string? Review { get; set; }
+    [JsonPropertyName("manual")] public string? Manual { get; set; }
+    [JsonPropertyName("disabled")] public bool Disabled { get; set; }
 }
 
 public sealed class EpisodeDetailResult
@@ -172,7 +293,9 @@ public sealed class EpisodeDetailResult
 
 public sealed class EpisodeAnalysisDto
 {
-    [JsonPropertyName("trackCount")] public int? TrackCount { get; set; }
+    [JsonPropertyName("trackCount")]
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
+    public int? TrackCount { get; set; }
     [JsonPropertyName("sceneCutCount")] public int? SceneCutCount { get; set; }
     [JsonPropertyName("planningSource")] public string? PlanningSource { get; set; }
     [JsonPropertyName("sceneCandidates")] public List<SceneCandidateDto>? SceneCandidates { get; set; }
@@ -181,8 +304,8 @@ public sealed class EpisodeAnalysisDto
 public sealed class SceneCandidateDto
 {
     [JsonPropertyName("time")] public double Time { get; set; }
-    [JsonPropertyName("score")] public double Score { get; set; }
-    [JsonPropertyName("reason")] public string Reason { get; set; } = "";
+    [JsonPropertyName("score")] public double? Score { get; set; }
+    [JsonPropertyName("reason")] public string? Reason { get; set; } = "";
 }
 
 public sealed class TimelineSegmentDto
@@ -193,7 +316,9 @@ public sealed class TimelineSegmentDto
     [JsonPropertyName("mood")] public string Mood { get; set; } = "";
     [JsonPropertyName("track")] public string Track { get; set; } = "";
     [JsonPropertyName("reason")] public string Reason { get; set; } = "";
-    [JsonPropertyName("duckSegments")] public List<List<double>>? DuckSegments { get; set; }
+    [JsonPropertyName("duckSegments")]
+    [JsonConverter(typeof(FlexibleDuckSegmentsConverter))]
+    public List<List<double>>? DuckSegments { get; set; }
 
     [JsonIgnore]
     public string RangeText => $"{Fmt(Start)} - {Fmt(End)}";

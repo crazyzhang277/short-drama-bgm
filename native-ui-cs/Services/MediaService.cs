@@ -50,13 +50,16 @@ public sealed class MediaService : IDisposable
         if (vlc is null) return;
 
         StopAudition();
-        _auditionPlayer ??= new MediaPlayer(vlc);
-        _auditionMedia = new Media(vlc, new Uri(filePath));
-        _auditionPlayer.EndReached += (_, _) =>
+        if (_auditionPlayer is null)
         {
-            CurrentAuditionPath = null;
-            AuditionChanged?.Invoke(null);
-        };
+            _auditionPlayer = new MediaPlayer(vlc);
+            _auditionPlayer.EndReached += (_, _) =>
+            {
+                CurrentAuditionPath = null;
+                AuditionChanged?.Invoke(null);
+            };
+        }
+        _auditionMedia = new Media(vlc, new Uri(filePath));
         CurrentAuditionPath = filePath;
         _auditionPlayer.Play(_auditionMedia);
         AuditionChanged?.Invoke(filePath);

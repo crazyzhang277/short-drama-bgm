@@ -187,6 +187,7 @@ function startStdioBridge({ input = process.stdin, output = process.stdout, env 
   rl.on('close', () => {
     stopBatch();
     stopLibraryAnalysis();
+    stopWebAiExport();
     if (exitOnClose) setTimeout(() => process.exit(0), 50).unref();
   });
 

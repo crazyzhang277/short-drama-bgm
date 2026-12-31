@@ -19,12 +19,20 @@ namespace BgmStudio.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject
 {
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
     private readonly RpcClient _rpc;
     private readonly ConfigStore _configStore;
     private readonly UpdateService _updater;
     private readonly Action _exitApp;
     private CancellationTokenSource? _webAiDebounceCts;
     private bool _suppressWebAiDebounce;
+    private bool _suppressConfigSync;
+    private int _inspectSeq;
+    private int _detailSeq;
 
     public MediaService Media { get; }
     public StudioConfig Config { get; }
@@ -32,7 +40,7 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation (0..5)
     [ObservableProperty] private int _activeTab;
     [ObservableProperty] private string _activePreset = "drama";
-    [ObservableProperty] private string _appVersion = "0.5.0";
+    [ObservableProperty] private string _appVersion = "0.5.1";
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private bool _isBackendReady;
     [ObservableProperty] private bool _isBatchRunning;
@@ -162,36 +170,45 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void LoadFromConfig(StudioConfig c)
     {
-        VideosPath = c.Videos;
-        MusicPath = c.Music;
-        OutputPath = c.Output;
-        TranscriptsPath = c.Transcripts;
-        Transcribe = c.Transcribe;
-        UseSemanticModel = c.UseSemanticModel;
-        ScenePriority = c.ScenePriority;
-        StrictInstrumental = c.StrictInstrumental;
-        AutoDuck = c.AutoDuck;
-        AdaptiveLoudness = c.AdaptiveLoudness;
-        SmartCueIn = c.SmartCueIn;
-        SkipCompleted = c.SkipCompleted;
-        TransitionFadeEnabled = c.TransitionFadeEnabled;
-        TransitionFadeDuration = c.TransitionFadeDuration;
-        DuckDb = c.DuckDb;
-        FadeIn = c.FadeIn;
-        FadeOut = c.FadeOut;
-        FreezeTail = c.FreezeTail;
-        MinTracksPerEpisode = c.MinTracksPerEpisode;
-        MaxTracksPerEpisode = c.MaxTracksPerEpisode;
-        OutputAudio = c.OutputAudio;
-        OutputVideo = c.OutputVideo;
-        OutputTimeline = c.OutputTimeline;
-        OutputTranscript = c.OutputTranscript;
-        Overwrite = c.Overwrite;
-        IsDarkTheme = string.Equals(c.Theme, "dark", StringComparison.OrdinalIgnoreCase);
+        _suppressConfigSync = true;
+        try
+        {
+            VideosPath = c.Videos;
+            MusicPath = c.Music;
+            OutputPath = c.Output;
+            TranscriptsPath = c.Transcripts;
+            Transcribe = c.Transcribe;
+            UseSemanticModel = c.UseSemanticModel;
+            ScenePriority = c.ScenePriority;
+            StrictInstrumental = c.StrictInstrumental;
+            AutoDuck = c.AutoDuck;
+            AdaptiveLoudness = c.AdaptiveLoudness;
+            SmartCueIn = c.SmartCueIn;
+            SkipCompleted = c.SkipCompleted;
+            TransitionFadeEnabled = c.TransitionFadeEnabled;
+            TransitionFadeDuration = c.TransitionFadeDuration;
+            DuckDb = c.DuckDb;
+            FadeIn = c.FadeIn;
+            FadeOut = c.FadeOut;
+            FreezeTail = c.FreezeTail;
+            MinTracksPerEpisode = c.MinTracksPerEpisode;
+            MaxTracksPerEpisode = c.MaxTracksPerEpisode;
+            OutputAudio = c.OutputAudio;
+            OutputVideo = c.OutputVideo;
+            OutputTimeline = c.OutputTimeline;
+            OutputTranscript = c.OutputTranscript;
+            Overwrite = c.Overwrite;
+            IsDarkTheme = string.Equals(c.Theme, "dark", StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _suppressConfigSync = false;
+        }
     }
 
     private StudioConfig SyncToConfig()
     {
+        if (_suppressConfigSync) return Config;
         Config.Videos = VideosPath.Trim();
         Config.Music = MusicPath.Trim();
         Config.Output = OutputPath.Trim();
@@ -230,7 +247,7 @@ public sealed partial class MainViewModel : ObservableObject
             var info = await _rpc.CallAsync<AppInfoResult>("app:info");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.0" : info.Version;
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.1" : info.Version;
                 if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
                     OutputPath = info.Defaults.Output;
                 IsBackendReady = true;
@@ -247,6 +264,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsPresetDrama => ActivePreset == "drama";
     public bool IsPresetFast => ActivePreset == "fast";
     public bool ShowValidationWarning => !IsBatchRunning && TotalCount == 0 && !string.IsNullOrWhiteSpace(ValidationBanner);
+    public bool HasUnfinished => (PendingCount + FailedCount) > 0;
     public string QueueCountText => $"{CompletedCount} / {TotalCount} 集";
 
     public bool IsOutputVideoOnly => OutputVideo && !OutputAudio;
@@ -269,12 +287,27 @@ public sealed partial class MainViewModel : ObservableObject
         SyncToConfig();
     }
 
+    partial void OnTranscribeChanged(bool value) => SyncToConfig();
+    partial void OnUseSemanticModelChanged(bool value) => SyncToConfig();
+    partial void OnScenePriorityChanged(bool value) => SyncToConfig();
+    partial void OnStrictInstrumentalChanged(bool value) => SyncToConfig();
+    partial void OnSmartCueInChanged(bool value) => SyncToConfig();
+    partial void OnTransitionFadeEnabledChanged(bool value) => SyncToConfig();
+    partial void OnTransitionFadeDurationChanged(double value) => SyncToConfig();
+    partial void OnDuckDbChanged(double value) => SyncToConfig();
+    partial void OnFreezeTailChanged(string value) => SyncToConfig();
+    partial void OnMinTracksPerEpisodeChanged(int value) => SyncToConfig();
+    partial void OnMaxTracksPerEpisodeChanged(int value) => SyncToConfig();
     partial void OnOutputTimelineChanged(bool value) => SyncToConfig();
     partial void OnOutputTranscriptChanged(bool value) => SyncToConfig();
     partial void OnSkipCompletedChanged(bool value) => SyncToConfig();
     partial void OnOverwriteChanged(bool value) => SyncToConfig();
     partial void OnAutoDuckChanged(bool value) => SyncToConfig();
-    partial void OnFadeInChanged(double value) => FadeOut = value;
+    partial void OnFadeInChanged(double value)
+    {
+        FadeOut = value;
+        SyncToConfig();
+    }
 
     [RelayCommand]
     private void SetOutputMode(string mode)
@@ -322,6 +355,8 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(QueueCountText));
     }
     partial void OnCompletedCountChanged(int value) => OnPropertyChanged(nameof(QueueCountText));
+    partial void OnPendingCountChanged(int value) => OnPropertyChanged(nameof(HasUnfinished));
+    partial void OnFailedCountChanged(int value) => OnPropertyChanged(nameof(HasUnfinished));
     partial void OnIsBatchRunningChanged(bool value) => OnPropertyChanged(nameof(ShowValidationWarning));
 
     partial void OnIsDarkThemeChanged(bool value)
@@ -433,12 +468,15 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task InspectBatchAsync()
     {
         if (!IsBackendReady) return;
+        var seq = Interlocked.Increment(ref _inspectSeq);
         var cfg = SyncToConfig();
         try
         {
             var result = await _rpc.CallAsync<BatchInspectResult>("batch:inspect", cfg);
+            if (seq != Volatile.Read(ref _inspectSeq)) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (seq != Volatile.Read(ref _inspectSeq)) return;
                 var prevEp = SelectedEpisode?.Episode;
                 Episodes.Clear();
                 foreach (var row in result.Rows) Episodes.Add(new EpisodeRowViewModel(row));
@@ -517,7 +555,7 @@ public sealed partial class MainViewModel : ObservableObject
             ["adaptiveLoudness"] = cfg.AdaptiveLoudness,
             ["smartCueIn"] = cfg.SmartCueIn,
             ["planningMode"] = runMode == "web-ai" ? "web-ai" : "auto",
-            ["skipCompleted"] = runMode == "all" ? cfg.SkipCompleted : true,
+            ["skipCompleted"] = runMode == "web-ai" ? false : (runMode == "all" ? cfg.SkipCompleted : true),
             ["transitionFadeEnabled"] = cfg.TransitionFadeEnabled,
             ["transitionFadeDuration"] = cfg.TransitionFadeDuration,
             ["duckDb"] = cfg.DuckDb,
@@ -539,6 +577,7 @@ public sealed partial class MainViewModel : ObservableObject
             IsBatchRunning = true;
             Logs.Clear();
             ProgressHeadline = "启动中…";
+            if (runMode == "web-ai") ActiveTab = 0;
             await _rpc.CallRawAsync("batch:start", payload);
         }
         catch (Exception ex)
@@ -571,6 +610,8 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             IsBatchRunning = true;
+            Logs.Clear();
+            ProgressHeadline = "启动中…";
             await _rpc.CallRawAsync("batch:start", new
             {
                 videos = cfg.Videos,
@@ -686,10 +727,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ConfirmTrackInstrumentalAsync(MusicTrackViewModel? track) => await ReviewTrackAsync(track, "instrumental");
+    private async Task ConfirmTrackInstrumentalAsync(MusicTrackViewModel? track) => await ReviewTrackAsync(track, "confirm");
 
     [RelayCommand]
-    private async Task MarkTrackVocalAsync(MusicTrackViewModel? track) => await ReviewTrackAsync(track, "vocal");
+    private async Task MarkTrackVocalAsync(MusicTrackViewModel? track) => await ReviewTrackAsync(track, "disable");
 
     private async Task ReviewTrackAsync(MusicTrackViewModel? track, string action)
     {
@@ -698,7 +739,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await _rpc.CallRawAsync("music:review", new { music = MusicPath, file = track.FilePath, action });
             await CheckMusicLibraryAsync("false");
-            ShowToast(action == "instrumental" ? "已标为纯音乐" : "已标为含人声");
+            ShowToast(action == "confirm" ? "已标为纯音乐" : "已禁用（标为含人声）");
         }
         catch (Exception ex)
         {
@@ -709,11 +750,14 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task LoadEpisodeDetailAsync(string episode)
     {
         if (!IsBackendReady || string.IsNullOrWhiteSpace(OutputPath) || string.IsNullOrWhiteSpace(episode)) return;
+        var seq = Interlocked.Increment(ref _detailSeq);
         try
         {
             var detail = await _rpc.CallAsync<EpisodeDetailResult>("episode:detail", new { output = OutputPath, episode });
+            if (seq != Volatile.Read(ref _detailSeq)) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (seq != Volatile.Read(ref _detailSeq)) return;
                 // Preserve already-populated detail when disk has no generated artifacts for a preview episode
                 if (detail.Duration <= 0 && detail.Timeline.Count == 0 && CurrentDetail?.Episode == episode && CurrentDetail.Duration > 0)
                     return;
@@ -724,7 +768,10 @@ public sealed partial class MainViewModel : ObservableObject
                     : SelectedEpisode?.VideoPath;
             });
         }
-        catch { /* episode may not have artifacts yet */ }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"LoadEpisodeDetailAsync({episode}) failed: {ex.Message}");
+        }
     }
 
     // Web AI commands
@@ -1029,71 +1076,80 @@ public sealed partial class MainViewModel : ObservableObject
         if (method != "batch:event") return;
         Dispatcher.UIThread.Post(() =>
         {
-            var type = payload.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
-            if (type == "webai-progress")
+            try
             {
-                var phase = payload.TryGetProperty("phase", out var ph) ? ph.GetString() ?? "" : "";
-                var done = payload.TryGetProperty("completed", out var c) ? c.GetInt32() : 0;
-                var total = payload.TryGetProperty("total", out var tot) ? tot.GetInt32() : 0;
-                var ep = payload.TryGetProperty("episode", out var epProp) ? epProp.GetString() ?? "" : "";
-                var prefix = phase == "transcribe" ? "识别台词" : phase == "scene" ? "分析转场" : "汇总中";
-                WebAiProgressPercent = total > 0 ? Math.Clamp(Math.Round(done * 100.0 / total, 1), 2, 100) : 5;
-                WebAiStatus = total > 0 ? $"{prefix} {done} / {total} 集{(string.IsNullOrEmpty(ep) ? "" : $"（第 {ep} 集）")}" : $"{prefix}…";
-                return;
-            }
-            if (type == "library-progress")
-            {
-                if (payload.TryGetProperty("library", out var lib))
+                var type = payload.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+                if (type == "webai-progress")
                 {
-                    var done = lib.TryGetProperty("completed", out var c) ? c.GetInt32() : 0;
-                    var total = lib.TryGetProperty("total", out var tot) ? tot.GetInt32() : 0;
-                    LibrarySummary = total > 0 ? $"筛查中 {done} / {total}" : "筛查中…";
+                    var phase = payload.TryGetProperty("phase", out var ph) ? ph.GetString() ?? "" : "";
+                    var done = payload.TryGetProperty("completed", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0;
+                    var total = payload.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number ? tot.GetInt32() : 0;
+                    var ep = payload.TryGetProperty("episode", out var epProp) ? epProp.GetString() ?? "" : "";
+                    var prefix = phase == "transcribe" ? "识别台词" : phase == "scene" ? "分析转场" : "汇总中";
+                    WebAiProgressPercent = total > 0 ? Math.Clamp(Math.Round(done * 100.0 / total, 1), 2, 100) : 5;
+                    WebAiStatus = total > 0 ? $"{prefix} {done} / {total} 集{(string.IsNullOrEmpty(ep) ? "" : $"（第 {ep} 集）")}" : $"{prefix}…";
+                    return;
                 }
-                return;
-            }
-
-            if (payload.TryGetProperty("message", out var msgProp) && msgProp.ValueKind == JsonValueKind.String)
-            {
-                var lvl = payload.TryGetProperty("level", out var lv) ? lv.GetString() ?? "info" : "info";
-                Logs.Insert(0, new LogEntry
+                if (type == "library-progress")
                 {
-                    At = DateTime.Now.ToString("HH:mm:ss"),
-                    Level = lvl,
-                    Message = msgProp.GetString() ?? ""
-                });
-                while (Logs.Count > 120) Logs.RemoveAt(Logs.Count - 1);
-            }
+                    if (payload.TryGetProperty("library", out var lib) && lib.ValueKind == JsonValueKind.Object)
+                    {
+                        var done = lib.TryGetProperty("checked", out var ch) && ch.ValueKind == JsonValueKind.Number
+                            ? ch.GetInt32()
+                            : (lib.TryGetProperty("completed", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0);
+                        var total = lib.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number ? tot.GetInt32() : 0;
+                        LibrarySummary = total > 0 ? $"筛查中 {done} / {total}" : "筛查中…";
+                    }
+                    return;
+                }
 
-            if (payload.TryGetProperty("run", out var runEl) && runEl.ValueKind == JsonValueKind.Object)
-            {
-                var run = runEl.Deserialize<RunSnapshot>();
-                if (run is not null)
+                if (payload.TryGetProperty("message", out var msgProp) && msgProp.ValueKind == JsonValueKind.String)
                 {
-                    var pct = run.Total > 0 ? Math.Round(run.Settled * 100.0 / run.Total, 1) : 0;
-                    BatchProgressPercent = pct;
-                    var stage = StageLabel(run.CurrentStage);
-                    ProgressHeadline = string.IsNullOrWhiteSpace(run.CurrentEpisode)
-                        ? stage
-                        : $"{run.CurrentEpisode} · {stage}";
-                    var eta = run.EstimatedRemainingMs is double ms && ms > 1000
-                        ? $"剩余约 {TimeSpan.FromMilliseconds(ms):mm\\:ss}"
-                        : "";
-                    ProgressMeta = $"{run.Settled}/{run.Total} 集 {(string.IsNullOrEmpty(eta) ? "" : "· " + eta)}";
+                    var lvl = payload.TryGetProperty("level", out var lv) ? lv.GetString() ?? "info" : "info";
+                    Logs.Insert(0, new LogEntry
+                    {
+                        At = DateTime.Now.ToString("HH:mm:ss"),
+                        Level = lvl,
+                        Message = msgProp.GetString() ?? ""
+                    });
+                    while (Logs.Count > 120) Logs.RemoveAt(Logs.Count - 1);
+                }
+
+                if (payload.TryGetProperty("run", out var runEl) && runEl.ValueKind == JsonValueKind.Object)
+                {
+                    var run = runEl.Deserialize<RunSnapshot>(JsonOpts);
+                    if (run is not null)
+                    {
+                        var pct = run.Total > 0 ? Math.Round(run.Settled * 100.0 / run.Total, 1) : 0;
+                        BatchProgressPercent = pct;
+                        var stage = StageLabel(run.CurrentStage);
+                        ProgressHeadline = string.IsNullOrWhiteSpace(run.CurrentEpisode)
+                            ? stage
+                            : $"{run.CurrentEpisode} · {stage}";
+                        var eta = run.EstimatedRemainingMs is double ms && ms > 1000
+                            ? $"剩余约 {TimeSpan.FromMilliseconds(ms):mm\\:ss}"
+                            : "";
+                        ProgressMeta = $"{run.Settled}/{run.Total} 集 {(string.IsNullOrEmpty(eta) ? "" : "· " + eta)}";
+                    }
+                }
+
+                if (type is "finished" or "stopped" or "error")
+                {
+                    IsBatchRunning = false;
+                    if (type == "finished") ShowToast("批次已完成");
+                    else if (type == "stopped") ShowToast("已停止");
+                    else if (type == "error") ShowToast("运行异常，请看日志", true);
+                    _ = InspectBatchAsync();
+                }
+                else if (type == "progress")
+                {
+                    var status = payload.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
+                    if (status is "completed" or "failed" or "skipped") _ = InspectBatchAsync();
                 }
             }
-
-            if (type is "finished" or "stopped" or "error")
+            catch (Exception ex)
             {
-                IsBatchRunning = false;
-                if (type == "finished") ShowToast("批次已完成");
-                else if (type == "stopped") ShowToast("已停止");
-                else if (type == "error") ShowToast("运行异常，请看日志", true);
-                _ = InspectBatchAsync();
-            }
-            else if (type == "progress")
-            {
-                var status = payload.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
-                if (status is "completed" or "failed" or "skipped") _ = InspectBatchAsync();
+                Debug.WriteLine($"OnRpcNotification error: {ex.Message}");
             }
         });
     }
@@ -1155,10 +1211,17 @@ public sealed partial class MainViewModel : ObservableObject
     private static string StageLabel(string? stage) => stage switch
     {
         "scanning" => "扫描素材",
+        "scanned" => "准备配乐",
+        "checking-library" => "检查曲库",
+        "analyzing-vocals" => "纯音乐筛查",
+        "probing" => "解析视频",
         "transcribing" => "语音转录",
-        "analyzing" => "剧情与转场分析",
-        "selecting" => "智能选曲",
-        "rendering" => "混音合成",
+        "detecting-scenes" or "analyzing" => "镜头与转场分析",
+        "planning" or "selecting" => "智能选曲",
+        "rendering-audio" => "混音合成",
+        "rendering-video" or "rendering" => "合成成片",
+        "saving" => "写入结果",
+        "completed" => "本集完成",
         "stopping" => "正在停止",
         "finished" => "已完成",
         _ => "处理中",

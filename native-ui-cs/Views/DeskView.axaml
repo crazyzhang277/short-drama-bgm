@@ -24,7 +24,7 @@
           <Button Classes="btn-secondary" Content="继续未完成"
                   Command="{Binding StartBatchCommand}" CommandParameter="unfinished"
                   IsVisible="{Binding IsBatchRunning, Converter={x:Static conv:UiConverters.InverseBool}}"
-                  IsEnabled="{Binding PendingCount, Converter={x:Static conv:UiConverters.PositiveInt}}" />
+                  IsEnabled="{Binding HasUnfinished}" />
           <Button Classes="btn-secondary" Content="打开输出"
                   Command="{Binding OpenOutputFolderCommand}" />
           <Button Classes="btn-primary"

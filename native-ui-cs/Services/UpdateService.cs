@@ -26,7 +26,7 @@ public sealed class UpdateService : IDisposable
 
     public UpdateService(string currentVersion)
     {
-        State.CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.5.0" : currentVersion;
+        State.CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.5.1" : currentVersion;
         _http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"BgmStudio/{State.CurrentVersion}");
         _pendingDir = Path.Combine(
@@ -48,7 +48,7 @@ public sealed class UpdateService : IDisposable
         {
             using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             reqCts.CancelAfter(TimeSpan.FromSeconds(15));
-            var yml = await _http.GetStringAsync(LatestYmlUrl, reqCts.Token);
+            var yml = (await _http.GetStringAsync(LatestYmlUrl, reqCts.Token)).Replace("\r\n", "\n");
 
             var version = MatchYml(yml, @"^version:\s*(.+)$");
             var path = MatchYml(yml, @"^path:\s*(.+)$");

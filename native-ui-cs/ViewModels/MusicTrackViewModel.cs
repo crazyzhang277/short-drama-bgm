@@ -22,13 +22,13 @@ public sealed partial class MusicTrackViewModel : ObservableObject
         get
         {
             if (!Raw.Playable) return "损坏";
-            if (Raw.Review == "instrumental") return "已确认纯乐";
-            if (Raw.Review == "vocal") return "已标人声";
+            if (Raw.Disabled || Raw.Status == "disabled" || Raw.Review == "vocal") return "已标禁用";
+            if (Raw.Status == "confirmed" || Raw.Manual == "instrumental" || Raw.Review == "instrumental") return "已确认纯乐";
             return Raw.Status switch
             {
                 "instrumental" => "纯音乐",
                 "vocal" => "含人声",
-                "uncertain" => "待复核",
+                "unknown" or "uncertain" => "待复核",
                 _ => Raw.Eligible ? "可用" : "拦截",
             };
         }
@@ -38,8 +38,8 @@ public sealed partial class MusicTrackViewModel : ObservableObject
     {
         get
         {
-            if (!Raw.Playable || Raw.Status == "vocal" || Raw.Review == "vocal") return "danger";
-            if (Raw.Status == "uncertain" && Raw.Review != "instrumental") return "warning";
+            if (!Raw.Playable || Raw.Disabled || Raw.Status is "vocal" or "disabled" || Raw.Review == "vocal") return "danger";
+            if (Raw.Status is "unknown" or "uncertain" && Raw.Manual != "instrumental" && Raw.Review != "instrumental") return "warning";
             return Raw.Eligible ? "success" : "muted";
         }
     }
