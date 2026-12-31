@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { filterLibrary, readLibrary, writeLibrary, getVocalModelStatus, ANALYSIS_VERSION, ANALYSIS_SETTINGS, MODEL_SHA256, UNIVERSAL_VOCAL_VERSION, RMVPE_SHA256 } = require('./music-library');
 const { scanMusicRecursive, loadCatalogMetadata, findMoodFolder, findCompatibleFolders, scoreTrackCandidate, isOptInSpecialFolder } = require('./music-catalog');
-const { parseSceneCandidates, detectMultiModalScenes } = require('./scene-detector');
+const { SCENE_DETECTOR_VERSION, isTrueSceneTransition, parseSceneCandidates, summarizeVisualRange, detectMultiModalScenes } = require('./scene-detector');
 const { sanitizeTextForCues, extractAudioProsody, summarizeProsodyRange, classifySceneBlock, loadStoryPlans, SUBCAT_TO_LEGACY_MOOD } = require('./story-planner');
 const { getSharedSemanticClient, closeSharedSemanticClient, SUBCATEGORY_PROTOTYPES } = require('./semantic-matcher');
 const { safeRename, measureDialogueLoudness, computeAdaptiveBgmLufs, mergeDuckIntervals, buildProMultiTrackFilter, buildSafeFinalMixFilter } = require('./audio-mixer');
@@ -335,6 +335,29 @@ async function findCachedTranscript(outputDir, videoPath, sourceStat, duration, 
   }
 }
 
+async function findCachedScenes(outputDir, videoPath, sourceStat, musicDuration) {
+  const episode = path.parse(videoPath).name;
+  const candidate = path.join(outputDir, '.bgm-cache', `${episode}_scenes.json`);
+  if (!(await pathExists(candidate))) return null;
+  try {
+    const raw = JSON.parse(await fs.readFile(candidate, 'utf8'));
+    const expectedFp = `${path.resolve(videoPath).toLowerCase()}|${sourceStat.size}|${sourceStat.mtimeMs}`;
+    if (!raw || raw.sceneDetectorVersion !== SCENE_DETECTOR_VERSION) return null;
+    if (raw.videoFingerprint !== expectedFp || !Array.isArray(raw.cuts)) return null;
+    if (Number.isFinite(raw.duration) && raw.duration > 0 && musicDuration > 0 && Math.abs(raw.duration - musicDuration) > 1.5) return null;
+    const frames = Array.isArray(raw.visualProfile) ? raw.visualProfile : [];
+    return {
+      cuts: raw.cuts,
+      frames,
+      silences: [],
+      summarizeRange: (start, end) => summarizeVisualRange(frames, start, end),
+      fromCache: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function runTranscriber(videoPath, outputPath, options) {
   const venvPython = path.join(__dirname, '..', '.venv', 'Scripts', 'python.exe');
   const python = process.env.PYTHON || (await pathExists(venvPython) ? venvPython : 'python');
@@ -567,7 +590,7 @@ function buildMusicPlan({ duration, transcript, groups, options, trackUses, scen
   const episodeTracks = new Set();
   const baseMood = inferMood(transcript, groups, options.mood);
   const rawSegments = transcript?.segments || [];
-  const isRequiredCut = (cut) => Boolean(cut.sceneTransition || cut.score >= 30 || cut.kind === 'black');
+  const isRequiredCut = (cut) => isTrueSceneTransition(cut);
   const strongCuts = sceneCuts.filter(isRequiredCut);
   const classified = rawSegments.flatMap(splitTranscriptSegment).map((segment) => options.mood
     ? { ...segment, mood: baseMood.detectedMood, hits: [] }
@@ -1141,12 +1164,18 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
     let sceneCuts = [];
     let sceneSummary = { summarizeRange: () => ({ avgLuma: 110, avgWarmth: 0, visualTone: 'neutral' }), silences: [] };
     let sceneError = '';
-    try {
-      const detected = await detectSceneCandidates(videoPath, musicDuration, { ...options, hasAudio: probe.hasAudio }, activeTranscript?.segments || []);
-      sceneCuts = detected.cuts || [];
-      sceneSummary = detected;
+    const cachedScenes = await findCachedScenes(outputDir, videoPath, sourceStat, musicDuration);
+    if (cachedScenes) {
+      sceneCuts = cachedScenes.cuts;
+      sceneSummary = cachedScenes;
+    } else {
+      try {
+        const detected = await detectSceneCandidates(videoPath, musicDuration, { ...options, hasAudio: probe.hasAudio }, activeTranscript?.segments || []);
+        sceneCuts = detected.cuts || [];
+        sceneSummary = detected;
+      }
+      catch (error) { if (options.signal?.aborted) throw error; if (options.scenePriority !== false) throw new Error('转场必换曲已开启，但转场检测失败：' + error.message); sceneError = error.message; }
     }
-    catch (error) { if (options.signal?.aborted) throw error; if (options.scenePriority !== false) throw new Error('转场必换曲已开启，但转场检测失败：' + error.message); sceneError = error.message; }
 
     stage('planning');
     const [dialogueLoudness, prosodyCurve] = probe.hasAudio
@@ -1370,6 +1399,18 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
           'utf8',
         );
       }
+      if (!cachedScenes?.fromCache && !sceneError) {
+        const visualProfile = (sceneSummary.frames || []).map((f) => ({
+          time: f.time,
+          luma: Number((f.luma || 0).toFixed(1)),
+          warmth: Number((f.warmth || 0).toFixed(1)),
+        }));
+        await fs.writeFile(
+          path.join(hiddenCacheDir, `${episode}_scenes.json`),
+          JSON.stringify({ sceneDetectorVersion: SCENE_DETECTOR_VERSION, videoFingerprint: fp, duration: musicDuration, cuts: sceneCuts, visualProfile }, null, 2) + '\n',
+          'utf8',
+        );
+      }
       const indexPath = path.join(hiddenCacheDir, 'index.json');
       let indexData = { videosRoot: '', episodes: {} };
       try { indexData = JSON.parse(await fs.readFile(indexPath, 'utf8')) || indexData; } catch { /* new index */ }
@@ -1385,6 +1426,7 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
     const duckIntervals = options.autoDuck && options.duckDb < 0 ? musicPlan.segments.flatMap((segment) => segment.track ? clipIntervals(intervals, segment.start, segment.end) : []) : [];
     stage('completed');
     const analysis = { version: PLANNING_VERSION, vocalVersion: UNIVERSAL_VOCAL_VERSION, strictInstrumental: options.strictInstrumental !== false,
+      sceneDetectorVersion: SCENE_DETECTOR_VERSION, sceneCutCount: musicPlan.sceneCandidates.filter(isTrueSceneTransition).length,
       wordTimestamps: Boolean(activeTranscript?.segments.some((segment) => segment.words?.length)), sceneCandidates: musicPlan.sceneCandidates, sceneError,
       segments: musicPlan.segments, timings, scenePriority: options.scenePriority !== false, trackCount: musicPlan.trackCount,
       needsReview: Boolean(sceneError || !musicPlan.trackCount.met || musicPlan.segments.some((segment) => segment.review) || originalMusicSuspected),
@@ -1603,6 +1645,7 @@ module.exports = {
   resolveOutputVideoStem,
   runBatch,
   findCachedTranscript,
+  findCachedScenes,
   runTranscriber,
   scanMusic,
   scanVideos,

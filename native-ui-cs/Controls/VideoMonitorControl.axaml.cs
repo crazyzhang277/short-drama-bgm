@@ -66,9 +66,17 @@ public partial class VideoMonitorControl : UserControl
     private bool _isScrubbing;
     private bool _suppressSlider;
     private double _durationSec;
+    private double _smoothSec;
+    private double _anchorVlcSec;
+    private double _lastTickWallSec;
+    private long _lastVlcMs = -1;
+    private int _lastFormattedCurSec = -1;
+    private int _lastFormattedTotSec = -1;
     private long _lastSeekTickMs;
     private long _seekGuardUntilMs;
     private readonly DispatcherTimer _uiTimer;
+
+    private static double NowWallSec() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     // Keep delegates rooted so GC never collects native callbacks
     private MediaPlayer.LibVLCVideoFormatCb? _formatCb;
@@ -84,8 +92,9 @@ public partial class VideoMonitorControl : UserControl
         ScrubSlider.AddHandler(PointerReleasedEvent, OnScrubReleased, RoutingStrategies.Tunnel);
         ScrubSlider.PointerCaptureLost += OnScrubCaptureLost;
 
-        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _uiTimer.Tick += OnUiTick;
+        _lastTickWallSec = NowWallSec();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -121,23 +130,6 @@ public partial class VideoMonitorControl : UserControl
         }
     }
 
-    public void TriggerCutFlash()
-    {
-        if (PlaceholderPanel.IsVisible) return;
-        var flash = new Animation
-        {
-            Duration = TimeSpan.FromMilliseconds(380),
-            Easing = new CubicEaseOut(),
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 0.55) } },
-                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.0) } },
-            }
-        };
-        _ = flash.RunAsync(FlashOverlay);
-    }
-
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _uiTimer.Stop();
@@ -161,7 +153,8 @@ public partial class VideoMonitorControl : UserControl
                 _uiTimer.Start();
                 SetPlayingState(true);
             }
-            _seekGuardUntilMs = Environment.TickCount64 + 180;
+            _seekGuardUntilMs = Environment.TickCount64 + 220;
+            ResetClock(seconds);
             if (_player.Length > 0)
             {
                 _player.Time = Math.Clamp(ms, 0, _player.Length);
@@ -171,6 +164,7 @@ public partial class VideoMonitorControl : UserControl
                 _player.Position = (float)Math.Clamp(seconds / _durationSec, 0, 1);
             }
             UpdateTimecode(seconds, _durationSec);
+            TimeChanged?.Invoke(seconds);
         }
         catch { /* ignore transient seek error */ }
     }
@@ -222,6 +216,9 @@ public partial class VideoMonitorControl : UserControl
         ReleaseMediaOnly();
         _mediaLoaded = false;
         _durationSec = 0;
+        _lastFormattedCurSec = -1;
+        _lastFormattedTotSec = -1;
+        ResetClock(0);
         SetPlayingState(false);
         UpdateTimecode(0, 0);
         lock (_frameLock)
@@ -282,7 +279,16 @@ public partial class VideoMonitorControl : UserControl
         _player.Playing += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(true));
         _player.Paused += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(false));
         _player.Stopped += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(false));
-        _player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => SetPlayingState(false));
+        _player.EndReached += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_durationSec > 0)
+            {
+                ResetClock(_durationSec);
+                UpdateTimecode(_durationSec, _durationSec);
+                TimeChanged?.Invoke(_durationSec);
+            }
+            SetPlayingState(false);
+        });
     }
 
     private uint OnVideoFormat(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
@@ -334,6 +340,51 @@ public partial class VideoMonitorControl : UserControl
         _frameDirty = true;
     }
 
+    private void ResetClock(double sec)
+    {
+        _smoothSec = Math.Max(0, sec);
+        _anchorVlcSec = _smoothSec;
+        _lastVlcMs = -1;
+        _lastTickWallSec = NowWallSec();
+    }
+
+    /// <summary>
+    /// Advances a monotonic 60fps display playhead anchored to LibVLC's coarse (~250ms) clock ticks,
+    /// eliminating staircase jumping while preventing runaway on stalls or backward micro-jitter.
+    /// </summary>
+    public static double StepSmoothPlayhead(double currentSmooth, double anchorVlcSec, double dt, double durationSec, out bool snapped)
+    {
+        snapped = false;
+        var maxSec = Math.Max(0, durationSec);
+        var predicted = currentSmooth + Math.Clamp(dt, 0.0, 0.12);
+        var diff = anchorVlcSec - predicted;
+
+        double next;
+        if (Math.Abs(diff) > 0.75)
+        {
+            // Real seek / loop jump
+            next = anchorVlcSec;
+            snapped = true;
+        }
+        else if (diff > 0)
+        {
+            // Smoothly catch up if VLC ticked slightly ahead
+            next = predicted + diff * 0.25;
+        }
+        else if (predicted > anchorVlcSec + 0.32)
+        {
+            // Gentle brake if VLC is buffering/lagging; never jump backwards
+            next = Math.Min(anchorVlcSec + 0.42, currentSmooth + Math.Clamp(dt, 0.0, 0.12) * 0.30);
+            next = Math.Max(currentSmooth, next);
+        }
+        else
+        {
+            next = predicted;
+        }
+
+        return Math.Clamp(next, 0, maxSec);
+    }
+
     private void OnUiTick(object? sender, EventArgs e)
     {
         if (_frameDirty)
@@ -342,14 +393,44 @@ public partial class VideoMonitorControl : UserControl
             BlitLatestFrame();
         }
 
+        var nowWall = NowWallSec();
+        var dt = Math.Clamp(nowWall - _lastTickWallSec, 0.0, 0.12);
+        _lastTickWallSec = nowWall;
+
         if (_player is not null && _player.Length > 0)
         {
             _durationSec = _player.Length / 1000.0;
             if (!_isScrubbing && Environment.TickCount64 >= _seekGuardUntilMs)
             {
-                var cur = Math.Max(0, _player.Time / 1000.0);
-                UpdateTimecode(cur, _durationSec);
-                TimeChanged?.Invoke(cur);
+                var vlcMs = _player.Time;
+                if (_isPlaying && _player.IsPlaying)
+                {
+                    if (vlcMs >= 0 && vlcMs != _lastVlcMs)
+                    {
+                        _lastVlcMs = vlcMs;
+                        _anchorVlcSec = vlcMs / 1000.0;
+                        if (_smoothSec <= 0.001 && _anchorVlcSec > 0.001)
+                            _smoothSec = _anchorVlcSec;
+                    }
+
+                    if (_lastVlcMs >= 0)
+                    {
+                        _smoothSec = StepSmoothPlayhead(_smoothSec, _anchorVlcSec, dt, _durationSec, out _);
+                    }
+                    else if (vlcMs >= 0)
+                    {
+                        _smoothSec = Math.Clamp(vlcMs / 1000.0, 0, _durationSec);
+                    }
+                }
+                else if (vlcMs >= 0)
+                {
+                    var raw = Math.Clamp(vlcMs / 1000.0, 0, _durationSec);
+                    if (Math.Abs(raw - _smoothSec) > 0.35)
+                        _smoothSec = raw;
+                }
+
+                UpdateTimecode(_smoothSec, _durationSec);
+                TimeChanged?.Invoke(_smoothSec);
             }
         }
     }
@@ -384,7 +465,14 @@ public partial class VideoMonitorControl : UserControl
 
     private void UpdateTimecode(double cur, double total)
     {
-        TimecodeText.Text = $"{Fmt(cur)} / {Fmt(total)}";
+        var curInt = (int)Math.Max(0, cur);
+        var totInt = (int)Math.Max(0, total);
+        if (curInt != _lastFormattedCurSec || totInt != _lastFormattedTotSec)
+        {
+            _lastFormattedCurSec = curInt;
+            _lastFormattedTotSec = totInt;
+            TimecodeText.Text = $"{Fmt(cur)} / {Fmt(total)}";
+        }
         bool hasMedia = total > 0.05 && !string.IsNullOrWhiteSpace(SourcePath);
         ScrubSlider.IsEnabled = hasMedia;
         if (!_isScrubbing)
@@ -399,6 +487,7 @@ public partial class VideoMonitorControl : UserControl
     private void SetPlayingState(bool playing)
     {
         _isPlaying = playing;
+        _lastTickWallSec = NowWallSec();
         if (this.TryFindResource(playing ? "IconPause" : "IconPlay", out var res) && res is Geometry g)
         {
             PlayPauseIcon.Data = g;

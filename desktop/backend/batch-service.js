@@ -11,7 +11,7 @@ const { pathToFileURL } = require('node:url');
 const { AUDIO_EXTENSIONS, DEFAULT_TRANSITION_FADE_SECONDS, VIDEO_EXTENSIONS, inspectMusicCatalog, normalizeOutputVideoPattern, resolveOutputVideoStem, runBatch, runTranscriber, scanMusic, scanVideos } = require('../../src/mvp');
 const { filterLibrary, getVocalModelStatus, readLibrary, writeLibrary, reviewTrack } = require('../../src/music-library');
 const { getSemanticModelStatus } = require('../../src/semantic-matcher');
-const { detectMultiModalScenes } = require('../../src/scene-detector');
+const { SCENE_DETECTOR_VERSION, isTrueSceneTransition, detectMultiModalScenes } = require('../../src/scene-detector');
 const { buildWebAiPrompt, parseWebAiPlan, loadStoryPlans, saveStoryPlans, SUBCAT_TO_LEGACY_MOOD } = require('../../src/story-planner');
 
 const DEFAULTS = {
@@ -52,7 +52,37 @@ const runLogs = [];
 const toolChecks = new Map();
 const durationCache = new Map();
 const sceneCache = new Map();
+const inFlightScenes = new Map();
 const execFileAsync = promisify(execFile);
+
+async function readCachedScenes(outputDir, episode, expectedFp) {
+  if (!outputDir || !isSafeEpisodeStem(episode)) return null;
+  const raw = await readJson(path.join(outputDir, '.bgm-cache', `${episode}_scenes.json`), null);
+  if (!raw || raw.sceneDetectorVersion !== SCENE_DETECTOR_VERSION || !Array.isArray(raw.cuts)) return null;
+  if (expectedFp && raw.videoFingerprint !== expectedFp) return null;
+  return raw.cuts;
+}
+
+async function writeCachedScenes(outputDir, episode, fp, duration, cuts, frames = []) {
+  if (!outputDir || !isSafeEpisodeStem(episode) || !fp || !Array.isArray(cuts)) return;
+  try {
+    const cacheDir = path.join(path.resolve(outputDir), '.bgm-cache');
+    await fs.mkdir(cacheDir, { recursive: true });
+    const targetPath = path.join(cacheDir, `${episode}_scenes.json`);
+    const tmpPath = `${targetPath}.part`;
+    const visualProfile = frames.map((f) => ({
+      time: f.time,
+      luma: Number((f.luma || 0).toFixed(1)),
+      warmth: Number((f.warmth || 0).toFixed(1)),
+    }));
+    await fs.writeFile(
+      tmpPath,
+      JSON.stringify({ sceneDetectorVersion: SCENE_DETECTOR_VERSION, videoFingerprint: fp, duration: Number(duration) || 0, cuts, visualProfile }, null, 2) + '\n',
+      'utf8',
+    );
+    await fs.rename(tmpPath, targetPath);
+  } catch { /* internal preview cache is best-effort */ }
+}
 
 async function videoFingerprint(videoPath) {
   if (!videoPath) return '';
@@ -555,7 +585,7 @@ function parseCsv(text) {
   return lines.slice(1).map((line) => Object.fromEntries(parseCsvLine(line).map((value, index) => [headers[index], value])));
 }
 
-async function episodeDetail(input = {}) {
+async function episodeDetail(input = {}, runtime = {}) {
   const output = cleanPath(input.output);
   const episode = cleanPath(input.episode);
   if (!output || !isSafeEpisodeStem(episode)) throw new Error('缺少输出目录或集数无效');
@@ -569,7 +599,8 @@ async function episodeDetail(input = {}) {
   const publicTranscriptPath = stateEntry.outputTranscript === false ? '' : confineArtifactPath(output, stateEntry.transcriptPath, `${episode}_transcript.json`, JSON_EXT_ONLY);
   const hiddenCacheDir = path.join(output, '.bgm-cache');
   const cacheIndex = await readJson(path.join(hiddenCacheDir, 'index.json'), null);
-  const currentFp = stateEntry.videoPath ? await videoFingerprint(stateEntry.videoPath) : '';
+  const sourceVideoPath = stateEntry.videoPath || cleanPath(input.videoPath);
+  const currentFp = sourceVideoPath ? await videoFingerprint(sourceVideoPath) : '';
   const cachedFp = cacheIndex?.episodes?.[episode] || '';
   const cacheValid = !currentFp || !cachedFp || cachedFp === currentFp;
   const cachedTimelinePath = path.join(hiddenCacheDir, `${episode}_timeline.csv`);
@@ -580,21 +611,58 @@ async function episodeDetail(input = {}) {
   const transcriptPath = (publicTranscriptPath && await exists(publicTranscriptPath))
     ? publicTranscriptPath
     : (cacheValid && await exists(cachedTranscriptPath) ? cachedTranscriptPath : '');
-  const finalExt = path.extname(stateEntry.videoPath || '').toLowerCase() || '.mp4';
+  const finalExt = path.extname(sourceVideoPath || '').toLowerCase() || '.mp4';
   const fallbackStem = resolveOutputVideoStem(episode, input?.outputVideoPattern);
   const finalVideoPath = stateEntry.outputVideo === false ? '' : confineArtifactPath(output, stateEntry.finalVideoPath, `${fallbackStem}${finalExt}`, VIDEO_EXTENSIONS);
   const finalVideoExists = await exists(finalVideoPath);
   const timeline = timelinePath ? parseCsv(await fs.readFile(timelinePath, 'utf8')) : [];
   const transcriptRaw = transcriptPath ? await readJson(transcriptPath, null) : null;
   const transcript = Array.isArray(transcriptRaw) ? transcriptRaw : transcriptRaw?.segments || [];
+  const detailDuration = Number(stateEntry.duration) || (timeline.length ? Number(timeline[timeline.length - 1].end_sec) + (Number(timeline[0].freeze_tail_sec) || 0) : 0);
+  const parsedTranscript = transcript.map((item) => ({ start: Number(item.start), end: Number(item.end), text: String(item.text || '').trim() }))
+    .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start && item.text);
+
+  let analysis = stateEntry.analysis || null;
+  if (!analysis || analysis.sceneDetectorVersion !== SCENE_DETECTOR_VERSION) {
+    let upgradedCuts = await readCachedScenes(output, episode, currentFp);
+    const ffmpegBin = cleanPath(runtime?.ffmpeg) || cleanPath(input.ffmpeg);
+    if (!upgradedCuts && analysis && currentFp && ffmpegBin) {
+      const cacheKey = `v${SCENE_DETECTOR_VERSION}|${currentFp}`;
+      if (sceneCache.has(cacheKey)) {
+        upgradedCuts = sceneCache.get(cacheKey);
+      } else {
+        let pending = inFlightScenes.get(cacheKey);
+        if (!pending) {
+          pending = (async () => {
+            const detected = await detectMultiModalScenes(sourceVideoPath, detailDuration || 120, { ffmpeg: ffmpegBin, hasAudio: true }, parsedTranscript);
+            const cuts = detected.cuts || [];
+            sceneCache.set(cacheKey, cuts);
+            await writeCachedScenes(output, episode, currentFp, detailDuration || detected.frames?.at(-1)?.time || 0, cuts, detected.frames || []);
+            return cuts;
+          })().finally(() => inFlightScenes.delete(cacheKey));
+          inFlightScenes.set(cacheKey, pending);
+        }
+        try { upgradedCuts = await pending; } catch { upgradedCuts = null; }
+      }
+    }
+    if (Array.isArray(upgradedCuts)) {
+      analysis = {
+        ...(analysis || {}),
+        sceneDetectorVersion: SCENE_DETECTOR_VERSION,
+        sceneCandidates: upgradedCuts,
+        sceneCutCount: upgradedCuts.filter(isTrueSceneTransition).length,
+      };
+    }
+  }
+
   return {
     episode,
     status: stateEntry.status || 'pending',
-    duration: Number(stateEntry.duration) || (timeline.length ? Number(timeline[timeline.length - 1].end_sec) + (Number(timeline[0].freeze_tail_sec) || 0) : 0),
+    duration: detailDuration,
     freezeTail: timeline[0]?.freeze_tail || '0:00',
     freezeTailSeconds: Number(timeline[0]?.freeze_tail_sec) || 0,
     mood: stateEntry.mood || timeline.map((item) => item.mood).filter(Boolean).join(' → '),
-    analysis: stateEntry.analysis || null,
+    analysis,
     analysisVersion: stateEntry.analysisVersion || 'legacy',
     outputPath,
     finalVideoPath,
@@ -615,8 +683,7 @@ async function episodeDetail(input = {}) {
         try { return JSON.parse(item.duck_segments || '[]'); } catch { return []; }
       })(),
     })),
-    transcript: transcript.map((item) => ({ start: Number(item.start), end: Number(item.end), text: String(item.text || '').trim() }))
-      .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start && item.text),
+    transcript: parsedTranscript,
   };
 }
 async function startBatch(input, emit, runtime = {}) {
@@ -829,14 +896,22 @@ async function exportWebAiPrompt(input = {}, runtime = {}, progress = null) {
         duration = (await probeVideoDurationCached(video, ffprobe)) || 0;
       }
 
-      let sceneCuts = saved.analysis?.sceneCandidates || [];
-      if (!sceneCuts.length && shouldDetectScenes) {
+      let sceneCuts = [];
+      let hasScenes = false;
+      if (saved.analysis?.sceneDetectorVersion === SCENE_DETECTOR_VERSION && Array.isArray(saved.analysis.sceneCandidates)) {
+        sceneCuts = saved.analysis.sceneCandidates;
+        hasScenes = true;
+      }
+      if (!hasScenes && outputPath) {
+        const cached = await readCachedScenes(outputPath, episode, currentFp);
+        if (Array.isArray(cached)) {
+          sceneCuts = cached;
+          hasScenes = true;
+        }
+      }
+      if (!hasScenes && shouldDetectScenes) {
         progress?.({ phase: 'scene', completed, total: selectedVideos.length, episode });
-        let cacheKey = '';
-        try {
-          const st = await fs.stat(video);
-          cacheKey = `${path.resolve(video).toLowerCase()}|${st.size}|${st.mtimeMs}`;
-        } catch { /* ignore */ }
+        const cacheKey = currentFp ? `v${SCENE_DETECTOR_VERSION}|${currentFp}` : '';
         if (cacheKey && sceneCache.has(cacheKey)) {
           sceneCuts = sceneCache.get(cacheKey);
         } else {
@@ -845,6 +920,10 @@ async function exportWebAiPrompt(input = {}, runtime = {}, progress = null) {
             sceneCuts = detected.cuts || [];
             if (!duration && detected.frames?.length) duration = detected.frames.at(-1).time;
             if (cacheKey) sceneCache.set(cacheKey, sceneCuts);
+            if (outputPath && currentFp) {
+              await writeCachedScenes(outputPath, episode, currentFp, duration || detected.frames?.at(-1)?.time || 0, sceneCuts, detected.frames || []);
+              await updateHiddenCacheIndex(outputPath, videosPath, episode, currentFp);
+            }
           } catch (err) {
             if (controller.signal.aborted) throw err;
           }

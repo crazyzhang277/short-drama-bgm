@@ -311,6 +311,8 @@
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="MinHeight" Value="34" />
     <Setter Property="Padding" Value="10,6" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
 
   <Style Selector="NumericUpDown">
@@ -356,37 +358,6 @@
   </Style>
   <Style Selector="TextBlock.mono">
     <Setter Property="FontFamily" Value="{DynamicResource MonoFont}" />
-  </Style>
-
-  <!-- Live Audio Meter pill (matches web showcase .meter / .meter.duck) -->
-  <Style Selector="Border.meter-pill">
-    <Setter Property="CornerRadius" Value="999" />
-    <Setter Property="Padding" Value="11,5" />
-    <Setter Property="Background" Value="{DynamicResource SurfaceBg}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.25" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.25" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Border.meter-pill TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Foreground" Duration="0:0:0.25" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Border.meter-pill.duck">
-    <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
-  </Style>
-  <Style Selector="Border.meter-pill.duck TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
   </Style>
 
   <!-- Mood-coded Segment Cards with tactile spring scale, soft shadow & inset rounded progress bar -->

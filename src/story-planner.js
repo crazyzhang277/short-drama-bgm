@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { isTrueSceneTransition } = require('./scene-detector');
 
 // Fine subcategory -> legacy broad mood mapping (for flat legacy BGM libraries & readable display)
 const SUBCAT_TO_LEGACY_MOOD = {
@@ -294,7 +295,7 @@ function buildWebAiPrompt({ episodes = [], availableSubcategories = Object.keys(
   const catList = availableSubcategories.filter((c) => !/^(09b|09c|10a|10b)/.test(c)).join('、');
   const epBlocks = episodes.map((ep) => {
     const cuts = (ep.sceneCuts || [])
-      .filter((c) => c.sceneTransition || c.required || c.score >= 30 || c.kind === 'black')
+      .filter(isTrueSceneTransition)
       .map((c) => `${Number(c.time).toFixed(1)}s(${c.kind || 'scene'})`)
       .join(', ');
     const lines = (ep.transcript || [])

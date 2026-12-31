@@ -352,40 +352,44 @@ public sealed class TimelineCanvas : Control
             var segPen = new Pen(new SolidColorBrush(borderColor, 0.65 + 0.35 * sgGlow), 1.0 + 0.7 * sgGlow);
             ctx.DrawRectangle(segFill, segPen, new RoundedRect(rect, 7));
 
-            // Progressive "渐起" rising sweep inside the active BGM segment from Start -> Playhead
-            if (active && seg.End > seg.Start)
+            // Continuous playhead-locked bottom progress bar & rising sweep across all BGM blocks:
+            // past blocks stay filled, current block tracks the exact playhead pixel X, future blocks stay empty.
+            double playX = TimeToX(PlayheadSeconds, trackW);
+            double sweepRight = Math.Clamp(playX, rect.X + 1, rect.Right - 1);
+            if (active && sweepRight > rect.X + 3)
             {
-                double frac = Math.Clamp((PlayheadSeconds - seg.Start) / (seg.End - seg.Start), 0, 1);
-                double sweepW = Math.Max(0, (rect.Width - 2) * frac);
-                if (sweepW > 2)
+                var sweepRect = new Rect(rect.X + 1, rect.Y + 1, sweepRight - (rect.X + 1), rect.Height - 2);
+                var sweepGrad = new LinearGradientBrush
                 {
-                    var sweepRect = new Rect(rect.X + 1, rect.Y + 1, sweepW, rect.Height - 2);
-                    var sweepGrad = new LinearGradientBrush
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                    GradientStops =
                     {
-                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                        GradientStops =
-                        {
-                            new GradientStop(Color.FromArgb(0, bdCol.R, bdCol.G, bdCol.B), 0),
-                            new GradientStop(Color.FromArgb((byte)(isDark ? 36 : 28), bdCol.R, bdCol.G, bdCol.B), 0.78),
-                            new GradientStop(Color.FromArgb((byte)(isDark ? 72 : 58), bdCol.R, bdCol.G, bdCol.B), 1),
-                        }
-                    };
-                    ctx.DrawRectangle(sweepGrad, null, new RoundedRect(sweepRect, 6));
+                        new GradientStop(Color.FromArgb(0, bdCol.R, bdCol.G, bdCol.B), 0),
+                        new GradientStop(Color.FromArgb((byte)(isDark ? 36 : 28), bdCol.R, bdCol.G, bdCol.B), 0.78),
+                        new GradientStop(Color.FromArgb((byte)(isDark ? 72 : 58), bdCol.R, bdCol.G, bdCol.B), 1),
+                    }
+                };
+                ctx.DrawRectangle(sweepGrad, null, new RoundedRect(sweepRect, 6));
+            }
 
-                    var barRect = new Rect(rect.X + 6, rect.Bottom - 4.5, Math.Max(2, (rect.Width - 12) * frac), 2.5);
-                    var barGrad = new LinearGradientBrush
+            double barLeft = rect.X + 2;
+            double barMaxRight = rect.Right - 2;
+            double barRight = Math.Clamp(playX, barLeft, barMaxRight);
+            if (barRight > barLeft + 1)
+            {
+                var barRect = new Rect(barLeft, rect.Bottom - 4.0, barRight - barLeft, 2.5);
+                var barGrad = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                    GradientStops =
                     {
-                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                        GradientStops =
-                        {
-                            new GradientStop(Color.FromArgb(140, bdCol.R, bdCol.G, bdCol.B), 0),
-                            new GradientStop(bdCol, 1),
-                        }
-                    };
-                    ctx.DrawRectangle(barGrad, null, new RoundedRect(barRect, 1.25));
-                }
+                        new GradientStop(Color.FromArgb((byte)(active ? 150 : 120), bdCol.R, bdCol.G, bdCol.B), 0),
+                        new GradientStop(Color.FromArgb((byte)(active ? 255 : 195), bdCol.R, bdCol.G, bdCol.B), 1),
+                    }
+                };
+                ctx.DrawRectangle(barGrad, null, new RoundedRect(barRect, 1.25));
             }
 
             if (rect.Width > 38)
@@ -523,15 +527,27 @@ public sealed class TimelineCanvas : Control
             }
         }
 
-        // 5. Scene cut markers — ONLY at actual BGM switch boundaries (clean, zero clutter)
+        // 5. Scene cut markers — strictly from original-drama visual transitions (NOT music segment switches)
         var cutColor = Color.Parse(isDark ? "#F87171" : "#DC2626");
         var cutFg = new SolidColorBrush(cutColor);
         var cutTagBg = new SolidColorBrush(Color.Parse(isDark ? "#17191E" : "#F9FAFB"), 0.92);
         var cutTimes = new List<double>();
-        for (int i = 1; i < Detail.Timeline.Count; i++)
+        if (Detail.Analysis?.SceneCandidates is { Count: > 0 } sceneCands)
         {
-            cutTimes.Add(Detail.Timeline[i].Start);
+            foreach (var cand in sceneCands)
+            {
+                if (!cand.IsDramaSceneTransition) continue;
+                if (cand.Time <= 0.2 || cand.Time >= Detail.Duration - 0.2) continue;
+                cutTimes.Add(cand.Time);
+            }
+            cutTimes.Sort();
+            // Deduplicate transitions closer than 1.0s
+            for (int i = cutTimes.Count - 1; i > 0; i--)
+            {
+                if (cutTimes[i] - cutTimes[i - 1] < 1.0) cutTimes.RemoveAt(i);
+            }
         }
+        double lastTagRight = double.NegativeInfinity;
         foreach (var ctSec in cutTimes)
         {
             double cx = TimeToX(ctSec, trackW);
@@ -548,10 +564,11 @@ public sealed class TimelineCanvas : Control
 
             var tagFt = new FormattedText("换场", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 9.5, cutFg);
             var tagRect = new Rect(cx + 3, yDial - 13, tagFt.Width + 6, tagFt.Height);
-            if (tagRect.Right <= LabelWidth + trackW)
+            if (tagRect.Right <= LabelWidth + trackW && tagRect.Left >= lastTagRight + 3)
             {
                 ctx.DrawRectangle(cutTagBg, null, new RoundedRect(tagRect, 3));
                 ctx.DrawText(tagFt, new Point(cx + 6, yDial - 13));
+                lastTagRight = tagRect.Right;
             }
         }
 

@@ -13,8 +13,6 @@ namespace BgmStudio.Views;
 
 public partial class TimelineView : UserControl
 {
-    private MainViewModel? _boundVm;
-
     public TimelineView()
     {
         InitializeComponent();
@@ -35,15 +33,7 @@ public partial class TimelineView : UserControl
             if (DataContext is MainViewModel vm) vm.IsPlayingMedia = playing;
         };
 
-        DataContextChanged += OnVmChanged;
         KeyDown += OnViewKeyDown;
-    }
-
-    private void OnVmChanged(object? sender, EventArgs e)
-    {
-        if (_boundVm is not null) _boundVm.SceneCutCrossed -= Monitor.TriggerCutFlash;
-        _boundVm = DataContext as MainViewModel;
-        if (_boundVm is not null) _boundVm.SceneCutCrossed += Monitor.TriggerCutFlash;
     }
 
     private async void OnSegmentPressed(object? sender, PointerPressedEventArgs e)

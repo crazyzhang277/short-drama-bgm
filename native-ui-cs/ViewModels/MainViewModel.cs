@@ -41,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation (0..5)
     [ObservableProperty] private int _activeTab;
     [ObservableProperty] private string _activePreset = "drama";
-    [ObservableProperty] private string _appVersion = "0.5.6";
+    [ObservableProperty] private string _appVersion = "0.5.7";
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private bool _isBackendReady;
     [ObservableProperty] private bool _isBatchRunning;
@@ -122,12 +122,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private double _playheadSeconds;
     [ObservableProperty] private double _timelineZoom = 1.0;
     [ObservableProperty] private bool _isPlayingMedia;
-    [ObservableProperty] private bool _isDuckingNow;
-    [ObservableProperty] private string _audioMeterText = "音乐 0 dB";
     [ObservableProperty] private string _currentMoodTag = "";
-    private int _lastActiveSegIndex = -1;
     private string _notifiedUpdateVersion = "";
-    public event Action? SceneCutCrossed;
     public event Action<string>? UpdateAvailableBanner;
     public event Action<string, bool>? ToastTriggered;
 
@@ -304,7 +300,7 @@ public sealed partial class MainViewModel : ObservableObject
             var info = await _rpc.CallAsync<AppInfoResult>("app:info");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.6" : info.Version;
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.7" : info.Version;
                 if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
                     OutputPath = info.Defaults.Output;
                 IsBackendReady = true;
@@ -509,22 +505,19 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnCurrentDetailChanged(EpisodeDetailResult? value)
     {
-        _lastActiveSegIndex = -1;
-        SyncPlayheadVisualState(PlayheadSeconds, triggerFlash: false);
+        SyncPlayheadVisualState(PlayheadSeconds);
     }
 
     partial void OnPlayheadSecondsChanged(double value)
     {
-        SyncPlayheadVisualState(value, triggerFlash: IsPlayingMedia);
+        SyncPlayheadVisualState(value);
     }
 
-    private void SyncPlayheadVisualState(double t, bool triggerFlash)
+    private void SyncPlayheadVisualState(double t)
     {
         var detail = CurrentDetail;
         if (detail is null)
         {
-            IsDuckingNow = false;
-            AudioMeterText = "音乐 0 dB";
             CurrentMoodTag = "";
             return;
         }
@@ -554,62 +547,17 @@ public sealed partial class MainViewModel : ObservableObject
         if (activeIdx >= 0 && activeIdx < detail.Timeline.Count)
         {
             CurrentMoodTag = detail.Timeline[activeIdx].DisplayMood;
-            if (triggerFlash && _lastActiveSegIndex >= 0 && activeIdx != _lastActiveSegIndex)
-            {
-                SceneCutCrossed?.Invoke();
-            }
         }
         else
         {
             CurrentMoodTag = "";
         }
-        _lastActiveSegIndex = activeIdx;
 
         // Active dialogue line highlight in ScriptView
         foreach (var line in detail.Transcript)
         {
             bool active = t >= line.Start && t <= line.End;
             if (line.IsActive != active) line.IsActive = active;
-        }
-
-        // Live ducking meter pill
-        bool ducked = false;
-        double db = detail.Analysis?.Ducking?.Db ?? 0;
-        if (detail.Analysis?.Ducking?.Intervals is { Count: > 0 } topIntervals)
-        {
-            foreach (var pair in topIntervals)
-            {
-                if (pair.Count >= 2 && t >= pair[0] && t <= pair[1]) { ducked = true; break; }
-            }
-        }
-        else
-        {
-            foreach (var seg in detail.Timeline)
-            {
-                if (seg.DuckSegments is null) continue;
-                foreach (var pair in seg.DuckSegments)
-                {
-                    if (pair.Count >= 2 && t >= pair[0] && t <= pair[1]) { ducked = true; break; }
-                }
-                if (ducked) break;
-            }
-        }
-
-        IsDuckingNow = ducked;
-        double trim = detail.Analysis?.BgmVolumeDb ?? 0;
-        if (ducked)
-        {
-            var shownDb = db < 0 ? (int)Math.Round(Math.Abs(db)) : 10;
-            AudioMeterText = $"音乐 −{shownDb} dB";
-        }
-        else if (Math.Abs(trim) >= 0.1)
-        {
-            var sign = trim > 0 ? "+" : "−";
-            AudioMeterText = $"音乐 {sign}{Math.Abs(Math.Round(trim))} dB";
-        }
-        else
-        {
-            AudioMeterText = "音乐 0 dB";
         }
     }
 
@@ -1036,7 +984,7 @@ public sealed partial class MainViewModel : ObservableObject
         var seq = Interlocked.Increment(ref _detailSeq);
         try
         {
-            var detail = await _rpc.CallAsync<EpisodeDetailResult>("episode:detail", new { output = OutputPath, episode, outputVideoPattern = OutputVideoPattern });
+            var detail = await _rpc.CallAsync<EpisodeDetailResult>("episode:detail", new { output = OutputPath, episode, outputVideoPattern = OutputVideoPattern, videoPath = SelectedEpisode?.VideoPath });
             if (seq != Volatile.Read(ref _detailSeq)) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

@@ -118,7 +118,7 @@ function createDispatcher(runtime, notify) {
     'diagnostics:preview': (params = {}) => diagnostics(params, runtime, { version, electron: uiRuntimeLabel }),
     'batch:start': (params = {}) => startBatch(params, (event) => notify('batch:event', event), runtime),
     'batch:stop': () => stopBatch(),
-    'episode:detail': (params = {}) => episodeDetail(params),
+    'episode:detail': (params = {}) => episodeDetail(params, runtime),
     shutdown: () => {
       stopBatch();
       stopLibraryAnalysis();

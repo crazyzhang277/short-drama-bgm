@@ -14,30 +14,21 @@
                 ItemsSource="{Binding Episodes}"
                 SelectedItem="{Binding SelectedEpisode}"
                 HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                VerticalContentAlignment="Center"
                 PlaceholderText="选择剧集">
         <ComboBox.ItemTemplate>
           <DataTemplate>
-            <TextBlock Text="{Binding Episode}" />
+            <TextBlock Text="{Binding Episode}" VerticalAlignment="Center" />
           </DataTemplate>
         </ComboBox.ItemTemplate>
       </ComboBox>
-
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right">
-        <Border Classes="meter-pill" Classes.duck="{Binding IsDuckingNow}">
-          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-            <controls:EqualizerControl IsActive="{Binding IsPlayingMedia}"
-                                       IsDucked="{Binding IsDuckingNow}"
-                                       Width="12" Height="11"
-                                       BarBrush="{DynamicResource AccentBrush}" />
-            <TextBlock Text="{Binding AudioMeterText}" Classes="mono" FontSize="11.5" FontWeight="SemiBold" />
-          </StackPanel>
-        </Border>
-      </StackPanel>
 
       <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <TextBlock Text="缩放" Classes="label-muted" VerticalAlignment="Center" />
         <Slider Width="110" Minimum="1" Maximum="6" Value="{Binding TimelineZoom}" VerticalAlignment="Center" />
         <Button Classes="btn-secondary" Content="定位成片"
+                VerticalAlignment="Center"
                 Command="{Binding RevealInExplorerCommand}"
                 CommandParameter="{Binding CurrentDetail.FinalVideoPath}" />
       </StackPanel>

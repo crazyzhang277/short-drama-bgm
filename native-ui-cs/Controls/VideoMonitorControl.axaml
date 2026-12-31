@@ -11,9 +11,6 @@
       <Grid Grid.Row="0" Background="#0A0C10" PointerPressed="OnSurfacePointerPressed">
         <Image x:Name="FrameImage" Stretch="Uniform" />
 
-        <!-- Subtle white cut-flash overlay triggered when crossing a scene transition boundary -->
-        <Rectangle x:Name="FlashOverlay" Fill="#FFFFFF" Opacity="0" IsHitTestVisible="False" />
-
         <!-- Minimal translucent top-left current mood badge -->
         <Border x:Name="SceneTagBorder"
                 HorizontalAlignment="Left"

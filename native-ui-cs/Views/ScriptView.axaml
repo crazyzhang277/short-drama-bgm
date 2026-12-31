@@ -12,14 +12,17 @@
                 ItemsSource="{Binding Episodes}"
                 SelectedItem="{Binding SelectedEpisode}"
                 HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                VerticalContentAlignment="Center"
                 PlaceholderText="选择剧集">
         <ComboBox.ItemTemplate>
           <DataTemplate>
-            <TextBlock Text="{Binding Episode}" />
+            <TextBlock Text="{Binding Episode}" VerticalAlignment="Center" />
           </DataTemplate>
         </ComboBox.ItemTemplate>
       </ComboBox>
       <Button Grid.Column="3" Classes="btn-secondary" Content="转到时间轴"
+              VerticalAlignment="Center"
               Command="{Binding NavigateCommand}" CommandParameter="2" />
     </Grid>
 

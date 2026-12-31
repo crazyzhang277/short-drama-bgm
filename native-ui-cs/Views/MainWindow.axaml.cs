@@ -431,8 +431,9 @@ public partial class MainWindow : Window
                     },
                     SceneCandidates =
                     [
-                        new SceneCandidateDto { Time = 32.0, Score = 0.89, Reason = "景别与场景切换", Used = true, Required = true },
-                        new SceneCandidateDto { Time = 68.0, Score = 0.81, Reason = "黑场转场", Used = true, Required = true },
+                        new SceneCandidateDto { Time = 18.5, Score = 44.0, Kind = "cut", SceneTransition = false, Reason = "同场景切镜" },
+                        new SceneCandidateDto { Time = 32.0, Score = 0.89, Kind = "cut", SceneTransition = true, Reason = "景别与场景切换", Used = true, Required = true },
+                        new SceneCandidateDto { Time = 68.0, Score = 0.81, Kind = "black", SceneTransition = true, Reason = "黑场转场", Used = true, Required = true },
                     ]
                 }
             };
@@ -468,7 +469,7 @@ public partial class MainWindow : Window
         // Capture frosted-glass Update Banner (mid-countdown) + Toast pill on Light & Dark
         vm.IsDarkTheme = false;
         vm.ActiveTab = 1;
-        _ = ShowUpdateBannerAsync("0.5.6");
+        _ = ShowUpdateBannerAsync("0.5.7");
         _ = ShowToastAnimatedAsync("已复制到剪贴板", false);
         await Task.Delay(1800);
         {
@@ -479,7 +480,7 @@ public partial class MainWindow : Window
         }
 
         vm.IsDarkTheme = true;
-        _ = ShowUpdateBannerAsync("0.5.6");
+        _ = ShowUpdateBannerAsync("0.5.7");
         _ = ShowToastAnimatedAsync("发现异常，请检查日志", true);
         await Task.Delay(1800);
         {

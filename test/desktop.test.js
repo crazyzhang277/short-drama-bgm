@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { findCachedTranscript } = require('../src/mvp');
+const { findCachedTranscript, findCachedScenes } = require('../src/mvp');
+const { SCENE_DETECTOR_VERSION } = require('../src/scene-detector');
 const { checkMusicLibrary, clearCache, diagnostics, episodeDetail, exportWebAiPrompt, getCacheInfo, getInfo, inspectBatch, resolveImport, startBatch, stopBatch } = require('../desktop/backend/batch-service');
 
 test('desktop batch service reads queue and links timeline/transcript artifacts', async () => {
@@ -464,4 +465,83 @@ test('findCachedTranscript reuses matching Step 1 cache and rejects stale or emp
     segments: [],
   }), 'utf8');
   assert.equal(await findCachedTranscript(output, video, stat, 10, 'auto'), null);
+});
+
+test('v2 scene cache is reused across findCachedScenes, exportWebAiPrompt, and episodeDetail while ignoring stale v1 state', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-scene-cache-v2-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const videos = path.join(root, 'videos');
+  const output = path.join(root, 'out');
+  const cacheDir = path.join(output, '.bgm-cache');
+  await Promise.all([fs.mkdir(videos, { recursive: true }), fs.mkdir(cacheDir, { recursive: true })]);
+  const video = path.join(videos, '24.mp4');
+  await fs.writeFile(video, 'ep24-video-bytes');
+  const stat = await fs.stat(video);
+  const fp = `${path.resolve(video).toLowerCase()}|${stat.size}|${stat.mtimeMs}`;
+
+  // Stale v1 state entry (no sceneDetectorVersion) with old wrong cut at 108.2s
+  await fs.writeFile(path.join(output, '.mvp-state.json'), JSON.stringify({
+    episodes: {
+      [path.resolve(video)]: {
+        episode: '24',
+        videoPath: video,
+        status: 'completed',
+        duration: 120,
+        analysis: {
+          sceneCandidates: [{ time: 108.2, score: 42, kind: 'cut', sceneTransition: true }],
+        },
+      },
+    },
+  }), 'utf8');
+  await fs.writeFile(path.join(cacheDir, '24_transcript.json'), JSON.stringify({
+    source: 'sidecar',
+    language: 'en',
+    videoFingerprint: fp,
+    segments: [{ start: 1, end: 5, text: 'Staircase scene line' }],
+  }), 'utf8');
+  await fs.writeFile(path.join(cacheDir, 'index.json'), JSON.stringify({
+    videosRoot: path.resolve(videos).toLowerCase(),
+    episodes: { 24: fp },
+  }), 'utf8');
+
+  const sceneCacheFile = path.join(cacheDir, '24_scenes.json');
+  const v2Cuts = [
+    { time: 27.1, score: 41, kind: 'cut', sceneTransition: true, transitionEvidence: '换场景' },
+    { time: 80.4, score: 44, kind: 'cut', sceneTransition: false },
+  ];
+  await fs.writeFile(sceneCacheFile, JSON.stringify({
+    sceneDetectorVersion: SCENE_DETECTOR_VERSION,
+    videoFingerprint: fp,
+    duration: 120,
+    cuts: v2Cuts,
+    visualProfile: [{ time: 10, luma: 60, warmth: 5 }, { time: 40, luma: 150, warmth: 20 }],
+  }), 'utf8');
+
+  // findCachedScenes returns cuts and working summarizeRange
+  const hit = await findCachedScenes(output, video, stat, 120);
+  assert.ok(hit && hit.fromCache);
+  assert.equal(hit.cuts.length, 2);
+  assert.equal(hit.summarizeRange(0, 20).visualTone, 'dark');
+  assert.equal(hit.summarizeRange(30, 50).visualTone, 'warm');
+
+  // exportWebAiPrompt ignores stale v1 108.2s and uses v2 27.1s (omitting suppressed 80.4s)
+  const exported = await exportWebAiPrompt({ videos, output, detectScenesIfMissing: false, transcribeMissing: false });
+  assert.match(exported.prompt, /27\.1s/);
+  assert.doesNotMatch(exported.prompt, /108\.2s/);
+  assert.doesNotMatch(exported.prompt, /80\.4s/);
+
+  // episodeDetail overlays v2 cache onto stale v1 .mvp-state.json
+  const detail = await episodeDetail({ output, episode: '24' });
+  assert.equal(detail.analysis.sceneDetectorVersion, SCENE_DETECTOR_VERSION);
+  assert.equal(detail.analysis.sceneCutCount, 1);
+  assert.deepEqual(detail.analysis.sceneCandidates, v2Cuts);
+
+  // Stale version or mismatched fingerprint rejected by findCachedScenes
+  await fs.writeFile(sceneCacheFile, JSON.stringify({ sceneDetectorVersion: 1, videoFingerprint: fp, duration: 120, cuts: v2Cuts }), 'utf8');
+  assert.equal(await findCachedScenes(output, video, stat, 120), null);
+  await fs.writeFile(sceneCacheFile, JSON.stringify({ sceneDetectorVersion: SCENE_DETECTOR_VERSION, videoFingerprint: `${fp}-other`, duration: 120, cuts: v2Cuts }), 'utf8');
+  assert.equal(await findCachedScenes(output, video, stat, 120), null);
+  // Mismatched duration rejected by findCachedScenes
+  await fs.writeFile(sceneCacheFile, JSON.stringify({ sceneDetectorVersion: SCENE_DETECTOR_VERSION, videoFingerprint: fp, duration: 100, cuts: v2Cuts }), 'utf8');
+  assert.equal(await findCachedScenes(output, video, stat, 120), null);
 });

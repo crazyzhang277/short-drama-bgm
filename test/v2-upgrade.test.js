@@ -7,10 +7,10 @@ const path = require('node:path');
 const os = require('node:os');
 
 const { scanMusicRecursive, loadCatalogMetadata, findMoodFolder, isOptInSpecialFolder, scoreTrackCandidate } = require('../src/music-catalog');
-const { analyzeVisualFrames, fuseSceneTransitions } = require('../src/scene-detector');
+const { SCENE_DETECTOR_VERSION, isTrueSceneTransition, analyzeVisualFrames, detectShotGraphTransitions, fuseSceneTransitions } = require('../src/scene-detector');
 const { sanitizeTextForCues, classifySceneBlock, buildWebAiPrompt, parseWebAiPlan } = require('../src/story-planner');
 const { computeAdaptiveBgmLufs, mergeDuckIntervals, safeRename } = require('../src/audio-mixer');
-const { inferMood } = require('../src/mvp');
+const { buildMusicPlan, inferMood } = require('../src/mvp');
 
 test('scanMusicRecursive scans 2-level fine subcategories and isolates opt-in specialty/vocal folders', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-catalog-v2-'));
@@ -114,6 +114,61 @@ test('blood pressure medical phrase no longer triggers false anger and Web-AI JS
   assert.equal(parsed.episodes['16'].segments[0].mood, '03a_暗黑霸总_反派施压');
 });
 
+test('detectShotGraphTransitions snaps doorway transitions and ignores same-room cutaways', () => {
+  const W = 36;
+  const H = 64;
+  const fps = 2;
+  const duration = 60;
+  const frameSize = W * H * 3;
+  const buf = Buffer.alloc(duration * fps * frameSize);
+  const fill = (idx, r, g, b) => {
+    const off = idx * frameSize;
+    for (let p = 0; p < W * H; p += 1) {
+      buf[off + p * 3] = r;
+      buf[off + p * 3 + 1] = g;
+      buf[off + p * 3 + 2] = b;
+    }
+  };
+
+  // 0..20s: cool dark blue corridor (alternating slight shade shots)
+  // 20..23s: brief dark doorway transition
+  // 23..40s: warm bright golden ballroom
+  // 40..44s: brief red close-up cutaway inside the same ballroom (should be ignored!)
+  // 44..60s: back to warm bright golden ballroom
+  for (let i = 0; i < duration * fps; i += 1) {
+    const t = i / fps;
+    if (t < 10) fill(i, 20, 45, 95);
+    else if (t < 20) fill(i, 28, 52, 105);
+    else if (t < 23) fill(i, 12, 14, 18);
+    else if (t < 31) fill(i, 212, 162, 108);
+    else if (t < 40) fill(i, 224, 174, 118);
+    else if (t < 44) fill(i, 120, 28, 32);
+    else fill(i, 218, 168, 114);
+  }
+
+  const { frames } = analyzeVisualFrames(buf, { width: W, height: H, fps, duration });
+  const rawCuts = [
+    { time: 10, score: 18, kind: 'cut' },
+    { time: 20, score: 25, kind: 'cut' },
+    { time: 23, score: 26, kind: 'cut' },
+    { time: 31, score: 16, kind: 'cut' },
+    { time: 40, score: 24, kind: 'cut' },
+    { time: 44, score: 23, kind: 'cut' },
+  ];
+  const transcriptSegments = [
+    { start: 38, end: 46, text: 'Continuous dialogue across the cutaway' },
+  ];
+
+  const transitions = detectShotGraphTransitions({ frames, rawCuts, transcriptSegments, duration });
+  assert.equal(transitions.length, 1, `Expected 1 real transition, got ${JSON.stringify(transitions)}`);
+  assert.ok(transitions[0].time === 20 || transitions[0].time === 23, `Expected doorway transition at 20s or 23s, got ${transitions[0].time}s`);
+
+  const fused = fuseSceneTransitions({ rawCuts, frames, transcriptSegments, duration });
+  assert.equal(fused.filter((c) => c.sceneTransition).length, 1, 'fuseSceneTransitions must promote only the real transition');
+  assert.equal(fused.find((c) => Math.abs(c.time - 40) < 0.5).sceneTransition, false, '40s cutaway must be suppressed');
+  assert.equal(fused.find((c) => Math.abs(c.time - 44) < 0.5).sceneTransition, false, '44s return must be suppressed');
+});
+
 test('adaptive loudness, hold-bridged ducking, and safeRename behave cleanly', async (t) => {
   assert.ok(computeAdaptiveBgmLufs(-14, { hasDialogue: true, intensity: 2 }) > -28);
   assert.ok(computeAdaptiveBgmLufs(-14, { hasDialogue: true, intensity: 3 }) > computeAdaptiveBgmLufs(-14, { hasDialogue: true, intensity: 1 }));
@@ -129,4 +184,37 @@ test('adaptive loudness, hold-bridged ducking, and safeRename behave cleanly', a
   await fs.writeFile(src, 'ok');
   await safeRename(src, dst);
   assert.equal(await fs.readFile(dst, 'utf8'), 'ok');
+});
+
+test('isTrueSceneTransition respects explicit false while preserving black cuts and legacy fallback', () => {
+  assert.equal(SCENE_DETECTOR_VERSION, 2);
+  assert.equal(isTrueSceneTransition({ time: 10, score: 45, kind: 'cut', sceneTransition: false }), false);
+  assert.equal(isTrueSceneTransition({ time: 10, score: 15, kind: 'black', sceneTransition: false }), true);
+  assert.equal(isTrueSceneTransition({ time: 10, score: 35, kind: 'cut' }), true);
+  assert.equal(isTrueSceneTransition({ time: 10, score: 18, kind: 'cut' }), false);
+
+  const prompt = buildWebAiPrompt({
+    episodes: [{
+      episode: '24',
+      duration: 120,
+      transcript: [{ start: 1, end: 4, text: 'Test line' }],
+      sceneCuts: [
+        { time: 27.1, score: 42, kind: 'cut', sceneTransition: true },
+        { time: 108.2, score: 45, kind: 'cut', sceneTransition: false },
+      ],
+    }],
+  });
+  assert.match(prompt, /27\.1s/);
+  assert.doesNotMatch(prompt, /108\.2s/);
+
+  const plan = buildMusicPlan({
+    duration: 60,
+    transcript: { segments: [{ start: 1, end: 4, text: 'Hello' }] },
+    groups: new Map([['默认', ['a.wav', 'b.wav']]]),
+    options: { scenePriority: true, minTracksPerEpisode: 1, maxTracksPerEpisode: 3 },
+    trackUses: new Map(),
+    sceneCuts: [{ time: 30, score: 45, kind: 'cut', sceneTransition: false }],
+  });
+  assert.equal(plan.sceneCandidates.filter((c) => c.required).length, 0);
+  assert.equal(plan.segments.length, 1);
 });

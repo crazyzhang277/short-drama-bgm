@@ -122,7 +122,7 @@ public sealed class FlexibleDuckSegmentsConverter : JsonConverter<List<List<doub
 
 public sealed class AppInfoResult
 {
-    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.6";
+    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.7";
     [JsonPropertyName("bundledRuntime")] public bool BundledRuntime { get; set; }
     [JsonPropertyName("running")] public bool Running { get; set; }
     [JsonPropertyName("node")] public string Node { get; set; } = "";
@@ -297,6 +297,7 @@ public sealed class EpisodeAnalysisDto
     [JsonPropertyName("trackCount")]
     [JsonConverter(typeof(FlexibleNullableIntConverter))]
     public int? TrackCount { get; set; }
+    [JsonPropertyName("sceneDetectorVersion")] public int? SceneDetectorVersion { get; set; }
     [JsonPropertyName("sceneCutCount")] public int? SceneCutCount { get; set; }
     [JsonPropertyName("planningSource")] public string? PlanningSource { get; set; }
     [JsonPropertyName("sceneCandidates")] public List<SceneCandidateDto>? SceneCandidates { get; set; }
@@ -318,8 +319,21 @@ public sealed class SceneCandidateDto
     [JsonPropertyName("time")] public double Time { get; set; }
     [JsonPropertyName("score")] public double? Score { get; set; }
     [JsonPropertyName("reason")] public string? Reason { get; set; } = "";
+    [JsonPropertyName("kind")] public string? Kind { get; set; }
+    [JsonPropertyName("sceneTransition")] public bool? SceneTransition { get; set; }
+    [JsonPropertyName("transitionEvidence")] public string? TransitionEvidence { get; set; }
     [JsonPropertyName("used")] public bool? Used { get; set; }
     [JsonPropertyName("required")] public bool? Required { get; set; }
+
+    [JsonIgnore]
+    public bool IsDramaSceneTransition =>
+        SceneTransition.HasValue
+            ? (SceneTransition.Value || string.Equals(Kind, "black", StringComparison.OrdinalIgnoreCase))
+            : (Required == true
+               || (Score ?? 0) >= 30
+               || string.Equals(Kind, "black", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(Kind, "white-flash", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(Kind, "dissolve", StringComparison.OrdinalIgnoreCase));
 }
 
 public sealed partial class TimelineSegmentDto : ObservableObject

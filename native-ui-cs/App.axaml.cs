@@ -28,7 +28,7 @@ public partial class App : Application
 
             var rpc = new RpcClient();
             var media = new MediaService();
-            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.6";
+            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.7";
             var updater = new UpdateService(version);
 
             var vm = new MainViewModel(rpc, configStore, config, media, updater, () =>
@@ -62,7 +62,7 @@ public partial class App : Application
                     window.Topmost = true;
                     window.Activate();
                     window.Topmost = false;
-                    window.PreviewUpdateBanner("0.5.6");
+                    window.PreviewUpdateBanner("0.5.7");
                 };
             }
 
