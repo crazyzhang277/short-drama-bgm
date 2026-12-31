@@ -86,6 +86,26 @@
       <SolidColorBrush x:Key="MonitorBg" Color="{StaticResource MonitorBgColor}" />
       <SolidColorBrush x:Key="NavActiveBg" Color="{StaticResource NavActiveBgColor}" />
       <SolidColorBrush x:Key="NavHoverBg" Color="{StaticResource NavHoverBgColor}" />
+
+      <!-- Mood palette (Braun Mica Neutral — matches web showcase) -->
+      <SolidColorBrush x:Key="MoodAmberBg" Color="#FEF3C7" />
+      <SolidColorBrush x:Key="MoodAmberBd" Color="#F59E0B" />
+      <SolidColorBrush x:Key="MoodAmberFg" Color="#92400E" />
+      <SolidColorBrush x:Key="MoodRedBg" Color="#FEE2E2" />
+      <SolidColorBrush x:Key="MoodRedBd" Color="#F87171" />
+      <SolidColorBrush x:Key="MoodRedFg" Color="#991B1B" />
+      <SolidColorBrush x:Key="MoodRoseBg" Color="#FCE7F3" />
+      <SolidColorBrush x:Key="MoodRoseBd" Color="#F472B6" />
+      <SolidColorBrush x:Key="MoodRoseFg" Color="#9D174D" />
+      <SolidColorBrush x:Key="MoodVioletBg" Color="#EDE9FE" />
+      <SolidColorBrush x:Key="MoodVioletBd" Color="#8B5CF6" />
+      <SolidColorBrush x:Key="MoodVioletFg" Color="#5B21B6" />
+      <SolidColorBrush x:Key="MoodGreenBg" Color="#D1FAE5" />
+      <SolidColorBrush x:Key="MoodGreenBd" Color="#10B981" />
+      <SolidColorBrush x:Key="MoodGreenFg" Color="#065F46" />
+      <SolidColorBrush x:Key="MoodBlueBg" Color="#EFF6FF" />
+      <SolidColorBrush x:Key="MoodBlueBd" Color="#60A5FA" />
+      <SolidColorBrush x:Key="MoodBlueFg" Color="#1E40AF" />
     </ResourceDictionary>
 
     <!-- Dark: 达芬奇中性石墨 (DaVinci Neutral Graphite) -->
@@ -164,6 +184,26 @@
 
       <SolidColorBrush x:Key="MonitorBg" Color="{StaticResource MonitorBgColor}" />
       <SolidColorBrush x:Key="NavActiveBg" Color="{StaticResource NavActiveBgColor}" />
+
+      <!-- Mood palette (Dark Graphite — matches web showcase) -->
+      <SolidColorBrush x:Key="MoodAmberBg" Color="#3A2A10" />
+      <SolidColorBrush x:Key="MoodAmberBd" Color="#B45309" />
+      <SolidColorBrush x:Key="MoodAmberFg" Color="#FCD34D" />
+      <SolidColorBrush x:Key="MoodRedBg" Color="#3B1414" />
+      <SolidColorBrush x:Key="MoodRedBd" Color="#B91C1C" />
+      <SolidColorBrush x:Key="MoodRedFg" Color="#FCA5A5" />
+      <SolidColorBrush x:Key="MoodRoseBg" Color="#3A1530" />
+      <SolidColorBrush x:Key="MoodRoseBd" Color="#BE185D" />
+      <SolidColorBrush x:Key="MoodRoseFg" Color="#F9A8D4" />
+      <SolidColorBrush x:Key="MoodVioletBg" Color="#2A1F45" />
+      <SolidColorBrush x:Key="MoodVioletBd" Color="#6D28D9" />
+      <SolidColorBrush x:Key="MoodVioletFg" Color="#C4B5FD" />
+      <SolidColorBrush x:Key="MoodGreenBg" Color="#0F2E22" />
+      <SolidColorBrush x:Key="MoodGreenBd" Color="#047857" />
+      <SolidColorBrush x:Key="MoodGreenFg" Color="#6EE7B7" />
+      <SolidColorBrush x:Key="MoodBlueBg" Color="#172554" />
+      <SolidColorBrush x:Key="MoodBlueBd" Color="#2563EB" />
+      <SolidColorBrush x:Key="MoodBlueFg" Color="#93C5FD" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 

@@ -48,7 +48,7 @@ public sealed class RpcClient : IAsyncDisposable
             StandardErrorEncoding = Encoding.UTF8,
         };
         psi.ArgumentList.Add(bridgeScript);
-        psi.Environment["BGM_APP_VERSION"] = typeof(RpcClient).Assembly.GetName().Version?.ToString(3) ?? "0.5.2";
+        psi.Environment["BGM_APP_VERSION"] = typeof(RpcClient).Assembly.GetName().Version?.ToString(3) ?? "0.5.3";
         psi.Environment["BGM_UI_RUNTIME"] = "Avalonia (.NET 9)";
         if (!string.IsNullOrEmpty(resourcesDir))
         {

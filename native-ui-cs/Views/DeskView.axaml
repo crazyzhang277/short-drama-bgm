@@ -361,21 +361,21 @@
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
             <StackPanel Grid.Column="0" Spacing="3">
               <StackPanel Orientation="Horizontal" Spacing="5">
-                <Ellipse Width="6" Height="6" Fill="{Binding WhisperReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
+                <Ellipse Classes="pulse-dot" Width="6" Height="6" Fill="{Binding WhisperReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
                 <TextBlock Text="语音" FontSize="11.5" FontWeight="SemiBold" />
               </StackPanel>
               <TextBlock Text="{Binding WhisperMeta}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource TextMuted}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="3">
               <StackPanel Orientation="Horizontal" Spacing="5">
-                <Ellipse Width="6" Height="6" Fill="{Binding VocalReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
+                <Ellipse Classes="pulse-dot" Width="6" Height="6" Fill="{Binding VocalReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
                 <TextBlock Text="人声" FontSize="11.5" FontWeight="SemiBold" />
               </StackPanel>
               <TextBlock Text="{Binding VocalMeta}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource TextMuted}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="3">
               <StackPanel Orientation="Horizontal" Spacing="5">
-                <Ellipse Width="6" Height="6" Fill="{Binding SemanticReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
+                <Ellipse Classes="pulse-dot" Width="6" Height="6" Fill="{Binding SemanticReady, Converter={x:Static conv:UiConverters.ReadyToBrush}}" />
                 <TextBlock Text="语义" FontSize="11.5" FontWeight="SemiBold" />
               </StackPanel>
               <TextBlock Text="{Binding SemanticMeta}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource TextMuted}" />

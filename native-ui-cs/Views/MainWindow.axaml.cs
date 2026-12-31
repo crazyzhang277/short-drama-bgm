@@ -191,13 +191,19 @@ public partial class MainWindow : Window
                 ],
                 Analysis = new EpisodeAnalysisDto
                 {
+                    Ducking = new EpisodeDuckingDto
+                    {
+                        Enabled = true,
+                        Db = -10,
+                    },
                     SceneCandidates =
                     [
-                        new SceneCandidateDto { Time = 32.0, Score = 0.89, Reason = "景别与场景切换" },
-                        new SceneCandidateDto { Time = 68.0, Score = 0.81, Reason = "黑场转场" },
+                        new SceneCandidateDto { Time = 32.0, Score = 0.89, Reason = "景别与场景切换", Used = true, Required = true },
+                        new SceneCandidateDto { Time = 68.0, Score = 0.81, Reason = "黑场转场", Used = true, Required = true },
                     ]
                 }
             };
+            vm.IsPlayingMedia = true;
             vm.PlayheadSeconds = 41.5;
         }
 

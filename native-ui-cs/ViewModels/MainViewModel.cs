@@ -41,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation (0..5)
     [ObservableProperty] private int _activeTab;
     [ObservableProperty] private string _activePreset = "drama";
-    [ObservableProperty] private string _appVersion = "0.5.2";
+    [ObservableProperty] private string _appVersion = "0.5.3";
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private bool _isBackendReady;
     [ObservableProperty] private bool _isBatchRunning;
@@ -119,6 +119,12 @@ public sealed partial class MainViewModel : ObservableObject
     public string? ScriptVideoSource => ActiveTab == 3 ? ActiveVideoSource : null;
     [ObservableProperty] private double _playheadSeconds;
     [ObservableProperty] private double _timelineZoom = 1.0;
+    [ObservableProperty] private bool _isPlayingMedia;
+    [ObservableProperty] private bool _isDuckingNow;
+    [ObservableProperty] private string _audioMeterText = "音乐 0 dB";
+    [ObservableProperty] private string _currentMoodTag = "";
+    private int _lastActiveSegIndex = -1;
+    public event Action? SceneCutCrossed;
 
     // Web AI view
     [ObservableProperty] private string _webAiPrompt = "";
@@ -250,7 +256,7 @@ public sealed partial class MainViewModel : ObservableObject
             var info = await _rpc.CallAsync<AppInfoResult>("app:info");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.2" : info.Version;
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.3" : info.Version;
                 if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
                     OutputPath = info.Defaults.Output;
                 IsBackendReady = true;
@@ -427,6 +433,106 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(TimelineVideoSource));
         OnPropertyChanged(nameof(ScriptVideoSource));
+    }
+
+    partial void OnCurrentDetailChanged(EpisodeDetailResult? value)
+    {
+        _lastActiveSegIndex = -1;
+        SyncPlayheadVisualState(PlayheadSeconds, triggerFlash: false);
+    }
+
+    partial void OnPlayheadSecondsChanged(double value)
+    {
+        SyncPlayheadVisualState(value, triggerFlash: IsPlayingMedia);
+    }
+
+    private void SyncPlayheadVisualState(double t, bool triggerFlash)
+    {
+        var detail = CurrentDetail;
+        if (detail is null)
+        {
+            IsDuckingNow = false;
+            AudioMeterText = "音乐 0 dB";
+            CurrentMoodTag = "";
+            return;
+        }
+
+        // Active BGM segment + live bottom progress bar
+        int activeIdx = -1;
+        for (int i = 0; i < detail.Timeline.Count; i++)
+        {
+            var seg = detail.Timeline[i];
+            bool hit = t >= seg.Start && (t < seg.End || (i == detail.Timeline.Count - 1 && t <= seg.End + 0.05));
+            if (hit && activeIdx == -1) activeIdx = i;
+        }
+        if (activeIdx == -1 && detail.Timeline.Count > 0 && t <= detail.Timeline[0].Start)
+            activeIdx = 0;
+
+        for (int i = 0; i < detail.Timeline.Count; i++)
+        {
+            var seg = detail.Timeline[i];
+            bool isOn = i == activeIdx;
+            if (seg.IsActive != isOn) seg.IsActive = isOn;
+            double pct = isOn && seg.End > seg.Start
+                ? Math.Clamp((t - seg.Start) / (seg.End - seg.Start) * 100.0, 0, 100)
+                : 0;
+            if (Math.Abs(seg.Progress - pct) >= 0.15) seg.Progress = pct;
+        }
+
+        if (activeIdx >= 0 && activeIdx < detail.Timeline.Count)
+        {
+            CurrentMoodTag = detail.Timeline[activeIdx].DisplayMood;
+            if (triggerFlash && _lastActiveSegIndex >= 0 && activeIdx != _lastActiveSegIndex)
+            {
+                SceneCutCrossed?.Invoke();
+            }
+        }
+        else
+        {
+            CurrentMoodTag = "";
+        }
+        _lastActiveSegIndex = activeIdx;
+
+        // Active dialogue line highlight in ScriptView
+        foreach (var line in detail.Transcript)
+        {
+            bool active = t >= line.Start && t <= line.End;
+            if (line.IsActive != active) line.IsActive = active;
+        }
+
+        // Live ducking meter pill
+        bool ducked = false;
+        double db = detail.Analysis?.Ducking?.Db ?? 0;
+        if (detail.Analysis?.Ducking?.Intervals is { Count: > 0 } topIntervals)
+        {
+            foreach (var pair in topIntervals)
+            {
+                if (pair.Count >= 2 && t >= pair[0] && t <= pair[1]) { ducked = true; break; }
+            }
+        }
+        else
+        {
+            foreach (var seg in detail.Timeline)
+            {
+                if (seg.DuckSegments is null) continue;
+                foreach (var pair in seg.DuckSegments)
+                {
+                    if (pair.Count >= 2 && t >= pair[0] && t <= pair[1]) { ducked = true; break; }
+                }
+                if (ducked) break;
+            }
+        }
+
+        IsDuckingNow = ducked;
+        if (ducked)
+        {
+            var shownDb = db < 0 ? (int)Math.Round(Math.Abs(db)) : 10;
+            AudioMeterText = $"音乐 −{shownDb} dB";
+        }
+        else
+        {
+            AudioMeterText = "音乐 0 dB";
+        }
     }
 
     partial void OnActivePresetChanged(string value)

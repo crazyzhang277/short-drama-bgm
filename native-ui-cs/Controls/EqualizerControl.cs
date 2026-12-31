@@ -17,6 +17,9 @@ public sealed class EqualizerControl : Control
     public static readonly StyledProperty<IBrush?> BarBrushProperty =
         AvaloniaProperty.Register<EqualizerControl, IBrush?>(nameof(BarBrush));
 
+    public static readonly StyledProperty<bool> IsDuckedProperty =
+        AvaloniaProperty.Register<EqualizerControl, bool>(nameof(IsDucked));
+
     public bool IsActive
     {
         get => GetValue(IsActiveProperty);
@@ -29,12 +32,18 @@ public sealed class EqualizerControl : Control
         set => SetValue(BarBrushProperty, value);
     }
 
+    public bool IsDucked
+    {
+        get => GetValue(IsDuckedProperty);
+        set => SetValue(IsDuckedProperty, value);
+    }
+
     private readonly DispatcherTimer _timer;
     private double _phase;
 
     static EqualizerControl()
     {
-        AffectsRender<EqualizerControl>(IsActiveProperty, BarBrushProperty);
+        AffectsRender<EqualizerControl>(IsActiveProperty, BarBrushProperty, IsDuckedProperty);
     }
 
     public EqualizerControl()
@@ -44,7 +53,7 @@ public sealed class EqualizerControl : Control
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) =>
         {
-            _phase += 0.24;
+            _phase += IsDucked ? 0.36 : 0.24;
             InvalidateVisual();
         };
     }
@@ -78,10 +87,11 @@ public sealed class EqualizerControl : Control
 
         for (int i = 0; i < 3; i++)
         {
+            double maxScale = IsDucked ? 0.56 : 1.0;
             double frac = IsActive
-                ? 0.28 + 0.68 * (0.5 + 0.5 * Math.Sin(_phase + i * 1.45))
-                : (i == 1 ? 0.62 : 0.36);
-            double barH = Math.Max(3.0, h * frac);
+                ? (0.24 + 0.70 * (0.5 + 0.5 * Math.Sin(_phase + i * 1.45))) * maxScale
+                : (i == 1 ? 0.62 : 0.36) * maxScale;
+            double barH = Math.Max(2.5, h * frac);
             double x = startX + i * (barW + gap);
             double y = h - barH;
             context.DrawRectangle(brush, null, new RoundedRect(new Rect(x, y, barW, barH), 1.3));

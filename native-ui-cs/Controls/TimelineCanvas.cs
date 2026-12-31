@@ -230,21 +230,25 @@ public sealed class TimelineCanvas : Control
             return;
         }
 
-        // 2. Dialogue blocks
-        var dialBrush = new SolidColorBrush(Color.Parse(isDark ? "#334155" : "#CBD5E1"));
+        // 2. Dialogue blocks (active block glows softly with cobalt halo)
+        var dialBrush = new SolidColorBrush(Color.Parse(isDark ? "#334155" : "#CBD5E1"), isDark ? 0.8 : 0.72);
         var dialActiveBrush = new SolidColorBrush(Color.Parse(isDark ? "#3B82F6" : "#2563EB"));
+        var dialHaloBrush = new SolidColorBrush(Color.Parse(isDark ? "#3B82F6" : "#2563EB"), isDark ? 0.24 : 0.16);
         foreach (var line in Detail.Transcript)
         {
             double x1 = Math.Max(LabelWidth, TimeToX(line.Start, trackW));
             double x2 = Math.Min(LabelWidth + trackW, TimeToX(line.End, trackW));
             if (x2 <= x1 + 1) continue;
             bool active = PlayheadSeconds >= line.Start && PlayheadSeconds <= line.End;
-            ctx.DrawRectangle(active ? dialActiveBrush : dialBrush, null,
-                new RoundedRect(new Rect(x1, yDial + 5, Math.Max(2, x2 - x1), DialogueTrackH - 10), 3));
+            var dRect = new Rect(x1, yDial + 5, Math.Max(2, x2 - x1), DialogueTrackH - 10);
+            if (active)
+            {
+                ctx.DrawRectangle(dialHaloBrush, null, new RoundedRect(dRect.Inflate(3), 5));
+            }
+            ctx.DrawRectangle(active ? dialActiveBrush : dialBrush, null, new RoundedRect(dRect, 3.5));
         }
 
-        // 3. BGM mood segments + Ducking envelopes
-        var duckBrush = new SolidColorBrush(Color.Parse(isDark ? "#60A5FA" : "#3B82F6"), 0.55);
+        // 3. BGM mood segments (website 6-color palette + clean names + active bottom progress)
         for (int i = 0; i < Detail.Timeline.Count; i++)
         {
             var seg = Detail.Timeline[i];
@@ -252,48 +256,116 @@ public sealed class TimelineCanvas : Control
             double x2 = Math.Min(LabelWidth + trackW, TimeToX(seg.End, trackW));
             if (x2 <= x1 + 2) continue;
 
-            var (fill, border, fg) = MoodPalette(seg.Mood, isDark);
+            var (bgCol, bdCol, fgCol) = MoodStyle.GetColors(seg.Mood, isDark);
+            var fill = new SolidColorBrush(bgCol);
+            var border = new SolidColorBrush(bdCol);
+            var fg = new SolidColorBrush(fgCol);
             bool hovered = i == _hoverSegmentIndex;
+            bool active = PlayheadSeconds >= seg.Start && (PlayheadSeconds < seg.End || (i == Detail.Timeline.Count - 1 && PlayheadSeconds <= seg.End + 0.05));
             var rect = new Rect(x1 + 1, yBgm + 4, Math.Max(4, x2 - x1 - 2), BgmTrackH - 8);
-            var segPen = new Pen(hovered ? accent : border, hovered ? 1.8 : 1);
-            ctx.DrawRectangle(fill, segPen, new RoundedRect(rect, 7));
+            var segPen = new Pen(hovered ? accent : border, active || hovered ? 1.6 : 1);
+            ctx.DrawRectangle(fill, segPen, new RoundedRect(rect, 6));
 
-            if (rect.Width > 42)
+            if (active && seg.End > seg.Start)
             {
-                var moodLabel = new FormattedText(ShortMood(seg.Mood), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, uiTypeface, 11, fg)
+                double frac = Math.Clamp((PlayheadSeconds - seg.Start) / (seg.End - seg.Start), 0, 1);
+                var barRect = new Rect(rect.X + 1, rect.Bottom - 3, Math.Max(0, (rect.Width - 2) * frac), 2.5);
+                if (barRect.Width > 1)
+                    ctx.DrawRectangle(border, null, new RoundedRect(barRect, 1.5));
+            }
+
+            if (rect.Width > 38)
+            {
+                var moodText = MoodStyle.ShortenMood(seg.Mood, compact: rect.Width < 135);
+                var moodLabel = new FormattedText(moodText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, uiTypeface, 11.5, fg)
                 {
                     MaxTextWidth = rect.Width - 14,
                     MaxLineCount = 1,
                     Trimming = TextTrimming.CharacterEllipsis
                 };
-                ctx.DrawText(moodLabel, new Point(rect.X + 8, rect.Y + 7));
+                ctx.DrawText(moodLabel, new Point(rect.X + 8, rect.Y + 9));
 
-                var trackName = Path.GetFileNameWithoutExtension(seg.Track ?? "");
-                if (!string.IsNullOrEmpty(trackName))
+                var trackName = MoodStyle.ShortenTrack(seg.Track);
+                if (!string.IsNullOrEmpty(trackName) && rect.Width > 54)
                 {
-                    var sub = new FormattedText(trackName, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, uiTypeface, 10.5, textMuted)
+                    var sub = new FormattedText(trackName, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 10, new SolidColorBrush(fgCol, 0.72))
                     {
                         MaxTextWidth = rect.Width - 14,
                         MaxLineCount = 1,
                         Trimming = TextTrimming.CharacterEllipsis
                     };
-                    ctx.DrawText(sub, new Point(rect.X + 8, rect.Y + 24));
+                    ctx.DrawText(sub, new Point(rect.X + 8, rect.Y + 28));
                 }
             }
+        }
 
-            // Ducking intervals in track 3
-            if (seg.DuckSegments is not null)
+        // 3b. Continuous trapezoidal ducking envelope curve (matches website showcase)
+        var duckIntervals = CollectDuckIntervals(Detail);
+        double hiY = yDuck + 5;
+        double loY = yDuck + DuckTrackH - 5;
+        double bottomY = yDuck + DuckTrackH - 1;
+        double clipRight = LabelWidth + trackW;
+        double viewStart = _scrollOffsetSec;
+        double viewEnd = _scrollOffsetSec + visDur;
+
+        var duckPts = new List<Point>();
+        bool startsDucked = duckIntervals.Count > 0 && duckIntervals[0].start <= viewStart && duckIntervals[0].end > viewStart;
+        duckPts.Add(new Point(LabelWidth, startsDucked ? loY : hiY));
+
+        double rampSec = 0.6;
+        for (int i = 0; i < duckIntervals.Count; i++)
+        {
+            var (ds, de) = duckIntervals[i];
+            if (de <= viewStart || ds >= viewEnd) continue;
+
+            double prevEnd = i > 0 ? duckIntervals[i - 1].end : double.NegativeInfinity;
+            double nextStart = i + 1 < duckIntervals.Count ? duckIntervals[i + 1].start : double.PositiveInfinity;
+            double rLeft = Math.Min(rampSec, Math.Max(0, (ds - prevEnd) * 0.48));
+            double rRight = Math.Min(rampSec, Math.Max(0, (nextStart - de) * 0.48));
+            if (ds <= viewStart) rLeft = 0;
+            if (de >= viewEnd) rRight = 0;
+
+            double prevX = duckPts[^1].X;
+            double xRampStart = Math.Clamp(TimeToX(ds - rLeft, trackW), prevX, clipRight);
+            double xDown = Math.Clamp(TimeToX(ds, trackW), xRampStart, clipRight);
+            double xUp = Math.Clamp(TimeToX(de, trackW), xDown, clipRight);
+            double xRampEnd = Math.Clamp(TimeToX(de + rRight, trackW), xUp, clipRight);
+
+            if (ds > viewStart)
             {
-                foreach (var duck in seg.DuckSegments)
-                {
-                    if (duck.Count < 2) continue;
-                    double dx1 = Math.Max(LabelWidth, TimeToX(duck[0], trackW));
-                    double dx2 = Math.Min(LabelWidth + trackW, TimeToX(duck[1], trackW));
-                    if (dx2 <= dx1 + 1) continue;
-                    ctx.DrawRectangle(duckBrush, null,
-                        new RoundedRect(new Rect(dx1, yDuck + 5, Math.Max(2, dx2 - dx1), DuckTrackH - 10), 2.5));
-                }
+                if (xRampStart > prevX) duckPts.Add(new Point(xRampStart, hiY));
+                duckPts.Add(new Point(xDown, loY));
             }
+            duckPts.Add(new Point(xUp, loY));
+            if (de < viewEnd)
+                duckPts.Add(new Point(xRampEnd, hiY));
+        }
+
+        if (duckPts[^1].X < clipRight)
+        {
+            duckPts.Add(new Point(clipRight, duckPts[^1].Y));
+        }
+
+        if (duckPts.Count >= 2)
+        {
+            var fillGeo = new StreamGeometry();
+            using (var gc = fillGeo.Open())
+            {
+                gc.BeginFigure(new Point(duckPts[0].X, bottomY), true);
+                foreach (var pt in duckPts) gc.LineTo(pt);
+                gc.LineTo(new Point(duckPts[^1].X, bottomY));
+                gc.EndFigure(true);
+            }
+            ctx.DrawGeometry(new SolidColorBrush(Color.Parse(isDark ? "#3B82F6" : "#2563EB"), isDark ? 0.16 : 0.10), null, fillGeo);
+
+            var strokeGeo = new StreamGeometry();
+            using (var gc = strokeGeo.Open())
+            {
+                gc.BeginFigure(duckPts[0], false);
+                for (int i = 1; i < duckPts.Count; i++) gc.LineTo(duckPts[i]);
+                gc.EndFigure(false);
+            }
+            ctx.DrawGeometry(null, new Pen(accent, 1.5, lineJoin: PenLineJoin.Round), strokeGeo);
         }
 
         // 4. Freeze tail marker
@@ -309,36 +381,53 @@ public sealed class TimelineCanvas : Control
             }
         }
 
-        // 5. Scene cut ticks
-        if (Detail.Analysis?.SceneCandidates is not null)
+        // 5. Scene cut markers — ONLY at actual BGM switch boundaries (clean, zero clutter)
+        var cutColor = Color.Parse(isDark ? "#F87171" : "#DC2626");
+        var cutPen = new Pen(new SolidColorBrush(Color.Parse(isDark ? "#B91C1C" : "#F87171")), 1.4, DashStyle.Dash);
+        var cutGlowPen = new Pen(new SolidColorBrush(cutColor, 0.35), 5);
+        var cutFg = new SolidColorBrush(cutColor);
+        var cutTagBg = new SolidColorBrush(Color.Parse(isDark ? "#17191E" : "#F9FAFB"), 0.92);
+        var cutTimes = new List<double>();
+        for (int i = 1; i < Detail.Timeline.Count; i++)
         {
-            var cutPen = new Pen(new SolidColorBrush(Color.Parse("#F59E0B"), 0.8), 1.2, DashStyle.Dash);
-            foreach (var cut in Detail.Analysis.SceneCandidates)
+            cutTimes.Add(Detail.Timeline[i].Start);
+        }
+        foreach (var ctSec in cutTimes)
+        {
+            double cx = TimeToX(ctSec, trackW);
+            if (cx < LabelWidth || cx > LabelWidth + trackW) continue;
+            bool hit = Math.Abs(PlayheadSeconds - ctSec) <= 0.65;
+            if (hit)
             {
-                double cx = TimeToX(cut.Time, trackW);
-                if (cx >= LabelWidth && cx <= LabelWidth + trackW)
-                {
-                    ctx.DrawLine(cutPen, new Point(cx, yBgm), new Point(cx, yBgm + BgmTrackH));
-                }
+                ctx.DrawLine(cutGlowPen, new Point(cx, yDial - 12), new Point(cx, yDuck + DuckTrackH));
+            }
+            ctx.DrawLine(hit ? new Pen(cutFg, 1.8, DashStyle.Dash) : cutPen,
+                new Point(cx, yDial - 12), new Point(cx, yDuck + DuckTrackH));
+
+            var tagFt = new FormattedText("换场", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 9.5, cutFg);
+            var tagRect = new Rect(cx + 3, yDial - 13, tagFt.Width + 6, tagFt.Height);
+            if (tagRect.Right <= LabelWidth + trackW)
+            {
+                ctx.DrawRectangle(cutTagBg, null, new RoundedRect(tagRect, 3));
+                ctx.DrawText(tagFt, new Point(cx + 6, yDial - 13));
             }
         }
 
-        // 6. Precision glowing 2px playhead
+        // 6. Precision glowing 2px playhead with crisp inverted triangle handle
         double px = TimeToX(PlayheadSeconds, trackW);
         if (px >= LabelWidth - 1 && px <= LabelWidth + trackW + 1)
         {
-            var glowPen = new Pen(new SolidColorBrush(Color.Parse("#3B82F6"), 0.22), 6);
+            var glowPen = new Pen(new SolidColorBrush(Color.Parse("#3B82F6"), 0.24), 7);
             var headPen = new Pen(accent, 2);
-            ctx.DrawLine(glowPen, new Point(px, RulerHeight - 2), new Point(px, h - 6));
-            ctx.DrawLine(headPen, new Point(px, RulerHeight - 2), new Point(px, h - 6));
+            ctx.DrawLine(glowPen, new Point(px, yDial - 4), new Point(px, yDuck + DuckTrackH + 2));
+            ctx.DrawLine(headPen, new Point(px, yDial - 4), new Point(px, yDuck + DuckTrackH + 2));
 
-            // Top diamond handle
             var geo = new StreamGeometry();
             using (var gc = geo.Open())
             {
-                gc.BeginFigure(new Point(px - 5, RulerHeight - 9), true);
-                gc.LineTo(new Point(px + 5, RulerHeight - 9));
-                gc.LineTo(new Point(px, RulerHeight - 1));
+                gc.BeginFigure(new Point(px - 5, yDial - 8), true);
+                gc.LineTo(new Point(px + 5, yDial - 8));
+                gc.LineTo(new Point(px, yDial - 1));
                 gc.EndFigure(true);
             }
             ctx.DrawGeometry(accent, null, geo);
@@ -353,33 +442,39 @@ public sealed class TimelineCanvas : Control
         ctx.DrawRectangle(bg, border, new RoundedRect(new Rect(LabelWidth, y, trackW, height), 7));
     }
 
-    private static string ShortMood(string? mood)
+    private static List<(double start, double end)> CollectDuckIntervals(EpisodeDetailResult detail)
     {
-        if (string.IsNullOrWhiteSpace(mood)) return "配乐";
-        var idx = mood.IndexOf('_');
-        return idx > 0 && idx < mood.Length - 1 ? mood[(idx + 1)..] : mood;
-    }
-
-    private static (IBrush fill, IBrush border, IBrush fg) MoodPalette(string? mood, bool dark)
-    {
-        var key = (mood ?? "").ToLowerInvariant();
-        (string lightBg, string lightBd, string lightFg, string darkBg, string darkBd, string darkFg) p = key switch
+        var raw = new List<(double start, double end)>();
+        if (detail.Analysis?.Ducking?.Intervals is { Count: > 0 } analysisIntervals)
         {
-            var s when s.Contains("tense") || s.Contains("紧张") || s.Contains("悬疑") || s.Contains("压迫")
-                => ("#FEF3C7", "#FCD34D", "#92400E", "#3A2A12", "#B45309", "#FCD34D"),
-            var s when s.Contains("angry") || s.Contains("愤怒") || s.Contains("冲突") || s.Contains("打脸") || s.Contains("爆发")
-                => ("#FEE2E2", "#FCA5A5", "#991B1B", "#3B181C", "#B91C1C", "#FCA5A5"),
-            var s when s.Contains("warm") || s.Contains("温情") || s.Contains("甜蜜") || s.Contains("浪漫") || s.Contains("治愈")
-                => ("#FCE7F3", "#F9A8D4", "#9D174D", "#38192C", "#BE185D", "#F9A8D4"),
-            var s when s.Contains("sad") || s.Contains("悲伤") || s.Contains("虐") || s.Contains("委屈")
-                => ("#E0E7FF", "#A5B4FC", "#3730A3", "#1E2242", "#4338CA", "#A5B4FC"),
-            var s when s.Contains("funny") || s.Contains("轻快") || s.Contains("搞笑") || s.Contains("日常")
-                => ("#DCFCE7", "#86EFAC", "#166534", "#153224", "#15803D", "#86EFAC"),
-            _ => ("#EFF6FF", "#BFDBFE", "#1E40AF", "#172554", "#2563EB", "#93C5FD"),
-        };
-        return dark
-            ? (new SolidColorBrush(Color.Parse(p.darkBg)), new SolidColorBrush(Color.Parse(p.darkBd)), new SolidColorBrush(Color.Parse(p.darkFg)))
-            : (new SolidColorBrush(Color.Parse(p.lightBg)), new SolidColorBrush(Color.Parse(p.lightBd)), new SolidColorBrush(Color.Parse(p.lightFg)));
+            foreach (var pair in analysisIntervals)
+            {
+                if (pair.Count >= 2 && pair[1] > pair[0]) raw.Add((pair[0], pair[1]));
+            }
+        }
+        else
+        {
+            foreach (var seg in detail.Timeline)
+            {
+                if (seg.DuckSegments is null) continue;
+                foreach (var pair in seg.DuckSegments)
+                {
+                    if (pair.Count >= 2 && pair[1] > pair[0]) raw.Add((pair[0], pair[1]));
+                }
+            }
+        }
+        if (raw.Count == 0) return raw;
+        raw.Sort((a, b) => a.start.CompareTo(b.start));
+        var merged = new List<(double start, double end)> { raw[0] };
+        for (int i = 1; i < raw.Count; i++)
+        {
+            var last = merged[^1];
+            if (raw[i].start <= last.end + 0.35)
+                merged[^1] = (last.start, Math.Max(last.end, raw[i].end));
+            else
+                merged.Add(raw[i]);
+        }
+        return merged;
     }
 
     private static string FormatSec(double sec)

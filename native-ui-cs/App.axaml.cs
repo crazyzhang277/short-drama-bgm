@@ -28,7 +28,7 @@ public partial class App : Application
 
             var rpc = new RpcClient();
             var media = new MediaService();
-            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.2";
+            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.3";
             var updater = new UpdateService(version);
 
             var vm = new MainViewModel(rpc, configStore, config, media, updater, () =>

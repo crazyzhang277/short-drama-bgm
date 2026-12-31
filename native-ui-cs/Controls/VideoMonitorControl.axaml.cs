@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -10,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using BgmStudio.Services;
 using LibVLCSharp.Shared;
@@ -24,6 +27,9 @@ public partial class VideoMonitorControl : UserControl
     public static readonly StyledProperty<MediaService?> MediaServiceProperty =
         AvaloniaProperty.Register<VideoMonitorControl, MediaService?>(nameof(MediaService));
 
+    public static readonly StyledProperty<string?> SceneTagProperty =
+        AvaloniaProperty.Register<VideoMonitorControl, string?>(nameof(SceneTag));
+
     public string? SourcePath
     {
         get => GetValue(SourcePathProperty);
@@ -36,7 +42,14 @@ public partial class VideoMonitorControl : UserControl
         set => SetValue(MediaServiceProperty, value);
     }
 
+    public string? SceneTag
+    {
+        get => GetValue(SceneTagProperty);
+        set => SetValue(SceneTagProperty, value);
+    }
+
     public event Action<double>? TimeChanged;
+    public event Action<bool>? PlayingStateChanged;
 
     private MediaPlayer? _player;
     private Media? _currentMedia;
@@ -82,6 +95,29 @@ public partial class VideoMonitorControl : UserControl
         {
             LoadSource(SourcePath);
         }
+        else if (change.Property == SceneTagProperty)
+        {
+            var tag = SceneTag ?? "";
+            SceneTagText.Text = tag;
+            SceneTagBorder.IsVisible = !string.IsNullOrWhiteSpace(tag) && !PlaceholderPanel.IsVisible;
+        }
+    }
+
+    public void TriggerCutFlash()
+    {
+        if (PlaceholderPanel.IsVisible) return;
+        var flash = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(380),
+            Easing = new CubicEaseOut(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 0.55) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.0) } },
+            }
+        };
+        _ = flash.RunAsync(FlashOverlay);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -187,6 +223,7 @@ public partial class VideoMonitorControl : UserControl
 
         // Never auto-play on drop/switch; wait for explicit Play click or dialogue/timeline seek.
         PlaceholderPanel.IsVisible = true;
+        SceneTagBorder.IsVisible = false;
         PlaceholderText.Text = $"已就绪 · 点击播放（{Path.GetFileName(path)}）";
     }
 
@@ -348,6 +385,8 @@ public partial class VideoMonitorControl : UserControl
         {
             PlayPauseIcon.Data = g;
         }
+        SceneTagBorder.IsVisible = !string.IsNullOrWhiteSpace(SceneTag) && !PlaceholderPanel.IsVisible;
+        PlayingStateChanged?.Invoke(playing);
     }
 
     private void OnPlayPauseClick(object? sender, RoutedEventArgs e) => TogglePlayPause();

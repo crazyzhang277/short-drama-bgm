@@ -37,18 +37,10 @@
             <ItemsControl ItemsSource="{Binding CurrentDetail.Transcript}" Margin="10,8">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Border CornerRadius="8" Padding="12,9" Margin="0,2"
-                        Background="Transparent"
-                        BorderBrush="Transparent"
-                        BorderThickness="1"
+                <Border Classes="script-line"
+                        Classes.active="{Binding IsActive}"
                         PointerPressed="OnLinePressed"
                         Cursor="Hand">
-                  <Border.Styles>
-                    <Style Selector="Border:pointerover">
-                      <Setter Property="Background" Value="{DynamicResource SurfaceSubtle}" />
-                      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
-                    </Style>
-                  </Border.Styles>
                   <Grid ColumnDefinitions="64,*">
                     <TextBlock Grid.Column="0"
                                Text="{Binding Start, Converter={x:Static conv:UiConverters.FormatSec}}"

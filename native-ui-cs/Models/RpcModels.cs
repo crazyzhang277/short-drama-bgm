@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BgmStudio.Models;
 
@@ -121,7 +122,7 @@ public sealed class FlexibleDuckSegmentsConverter : JsonConverter<List<List<doub
 
 public sealed class AppInfoResult
 {
-    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.2";
+    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.3";
     [JsonPropertyName("bundledRuntime")] public bool BundledRuntime { get; set; }
     [JsonPropertyName("running")] public bool Running { get; set; }
     [JsonPropertyName("node")] public string Node { get; set; } = "";
@@ -299,6 +300,16 @@ public sealed class EpisodeAnalysisDto
     [JsonPropertyName("sceneCutCount")] public int? SceneCutCount { get; set; }
     [JsonPropertyName("planningSource")] public string? PlanningSource { get; set; }
     [JsonPropertyName("sceneCandidates")] public List<SceneCandidateDto>? SceneCandidates { get; set; }
+    [JsonPropertyName("ducking")] public EpisodeDuckingDto? Ducking { get; set; }
+}
+
+public sealed class EpisodeDuckingDto
+{
+    [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+    [JsonPropertyName("db")] public double Db { get; set; }
+    [JsonPropertyName("intervals")]
+    [JsonConverter(typeof(FlexibleDuckSegmentsConverter))]
+    public List<List<double>>? Intervals { get; set; }
 }
 
 public sealed class SceneCandidateDto
@@ -306,9 +317,11 @@ public sealed class SceneCandidateDto
     [JsonPropertyName("time")] public double Time { get; set; }
     [JsonPropertyName("score")] public double? Score { get; set; }
     [JsonPropertyName("reason")] public string? Reason { get; set; } = "";
+    [JsonPropertyName("used")] public bool? Used { get; set; }
+    [JsonPropertyName("required")] public bool? Required { get; set; }
 }
 
-public sealed class TimelineSegmentDto
+public sealed partial class TimelineSegmentDto : ObservableObject
 {
     [JsonPropertyName("segment")] public int Segment { get; set; }
     [JsonPropertyName("start")] public double Start { get; set; }
@@ -320,8 +333,20 @@ public sealed class TimelineSegmentDto
     [JsonConverter(typeof(FlexibleDuckSegmentsConverter))]
     public List<List<double>>? DuckSegments { get; set; }
 
-    [JsonIgnore]
-    public string RangeText => $"{Fmt(Start)} - {Fmt(End)}";
+    [JsonIgnore] [ObservableProperty] private bool _isActive;
+    [JsonIgnore] [ObservableProperty] private double _progress;
+
+    [JsonIgnore] public string RangeText => $"{Fmt(Start)} – {Fmt(End)}";
+    [JsonIgnore] public string DisplayMood => MoodStyle.ShortenMood(Mood);
+    [JsonIgnore] public string DisplayTrack => MoodStyle.ShortenTrack(Track);
+    [JsonIgnore] public string DisplayReason => MoodStyle.ShortenReason(Reason, Start);
+    [JsonIgnore] public string PaletteKey => MoodStyle.GetPaletteKey(Mood);
+    [JsonIgnore] public bool IsAmber => PaletteKey == "amber";
+    [JsonIgnore] public bool IsRed => PaletteKey == "red";
+    [JsonIgnore] public bool IsRose => PaletteKey == "rose";
+    [JsonIgnore] public bool IsViolet => PaletteKey == "violet";
+    [JsonIgnore] public bool IsGreen => PaletteKey == "green";
+    [JsonIgnore] public bool IsBlue => PaletteKey == "blue";
 
     private static string Fmt(double sec)
     {
@@ -330,11 +355,13 @@ public sealed class TimelineSegmentDto
     }
 }
 
-public sealed class TranscriptLineDto
+public sealed partial class TranscriptLineDto : ObservableObject
 {
     [JsonPropertyName("start")] public double Start { get; set; }
     [JsonPropertyName("end")] public double End { get; set; }
     [JsonPropertyName("text")] public string Text { get; set; } = "";
+
+    [JsonIgnore] [ObservableProperty] private bool _isActive;
 }
 
 public sealed class WebAiExportResult

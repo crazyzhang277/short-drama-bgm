@@ -11,6 +11,27 @@
       <Grid Grid.Row="0" Background="#0A0C10" PointerPressed="OnSurfacePointerPressed">
         <Image x:Name="FrameImage" Stretch="Uniform" />
 
+        <!-- Subtle white cut-flash overlay triggered when crossing a scene transition boundary -->
+        <Rectangle x:Name="FlashOverlay" Fill="#FFFFFF" Opacity="0" IsHitTestVisible="False" />
+
+        <!-- Minimal translucent top-left current mood badge -->
+        <Border x:Name="SceneTagBorder"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Margin="12,12,0,0"
+                Padding="8,3"
+                CornerRadius="5"
+                Background="#73000000"
+                BorderBrush="#26FFFFFF"
+                BorderThickness="1"
+                IsVisible="False"
+                IsHitTestVisible="False">
+          <TextBlock x:Name="SceneTagText"
+                     FontFamily="{DynamicResource MonoFont}"
+                     FontSize="10.5"
+                     Foreground="#E6FFFFFF" />
+        </Border>
+
         <!-- Minimal empty state (only icon + 1 short label, zero walls of text) -->
         <StackPanel x:Name="PlaceholderPanel"
                     HorizontalAlignment="Center"
@@ -33,7 +54,21 @@
                   Background="#2563EB"
                   Foreground="#FFFFFF"
                   Cursor="Hand"
+                  RenderTransform="scale(1)"
                   ToolTip.Tip="播放 / 暂停 (Space)">
+            <Button.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+              </Transitions>
+            </Button.Transitions>
+            <Button.Styles>
+              <Style Selector="Button:pointerover">
+                <Setter Property="RenderTransform" Value="scale(1.07)" />
+              </Style>
+              <Style Selector="Button:pressed">
+                <Setter Property="RenderTransform" Value="scale(0.93)" />
+              </Style>
+            </Button.Styles>
             <PathIcon x:Name="PlayPauseIcon" Data="{StaticResource IconPlay}" Width="12" Height="12" Foreground="#FFFFFF" />
           </Button>
 

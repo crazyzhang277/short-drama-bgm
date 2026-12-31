@@ -6,7 +6,7 @@
              Classes="view-page"
              Focusable="True">
   <Grid RowDefinitions="Auto,*,Auto" Margin="24,20" RowSpacing="14">
-    <!-- Top bar: Episode picker + Zoom -->
+    <!-- Top bar: Episode picker + Live Audio Meter + Zoom -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto,240,*,Auto" ColumnSpacing="12" VerticalAlignment="Center">
       <TextBlock Grid.Column="0" Text="时间轴" Classes="page-title" VerticalAlignment="Center" />
 
@@ -22,9 +22,15 @@
         </ComboBox.ItemTemplate>
       </ComboBox>
 
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Border Classes="pill" IsVisible="{Binding CurrentDetail.Mood, Converter={x:Static conv:UiConverters.StringNotEmpty}, FallbackValue=False}">
-          <TextBlock Text="{Binding CurrentDetail.Mood}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right">
+        <Border Classes="meter-pill" Classes.duck="{Binding IsDuckingNow}">
+          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <controls:EqualizerControl IsActive="{Binding IsPlayingMedia}"
+                                       IsDucked="{Binding IsDuckingNow}"
+                                       Width="12" Height="11"
+                                       BarBrush="{DynamicResource AccentBrush}" />
+            <TextBlock Text="{Binding AudioMeterText}" Classes="mono" FontSize="11.5" FontWeight="SemiBold" />
+          </StackPanel>
         </Border>
       </StackPanel>
 
@@ -42,33 +48,46 @@
       <controls:VideoMonitorControl x:Name="Monitor"
                                     Grid.Column="0"
                                     SourcePath="{Binding TimelineVideoSource}"
+                                    SceneTag="{Binding CurrentMoodTag}"
                                     MediaService="{Binding Media}" />
 
-      <!-- Compact Segment List -->
+      <!-- Mood-coded Animated Segment Cards -->
       <Border Grid.Column="1" Classes="card" Padding="0">
         <Grid RowDefinitions="Auto,*">
           <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="14,10">
             <TextBlock Text="配乐分段" Classes="section-title" />
           </Border>
           <ScrollViewer Grid.Row="1">
-            <ItemsControl ItemsSource="{Binding CurrentDetail.Timeline}" Margin="8,6">
+            <ItemsControl ItemsSource="{Binding CurrentDetail.Timeline}" Margin="10,7">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border CornerRadius="8" Padding="10,8" Margin="0,2"
-                          Background="{DynamicResource SurfaceSubtle}"
-                          BorderBrush="{DynamicResource BorderSubtle}"
-                          BorderThickness="1"
+                  <Border Classes="seg-card"
+                          Classes.active="{Binding IsActive}"
+                          Classes.mood-amber="{Binding IsAmber}"
+                          Classes.mood-red="{Binding IsRed}"
+                          Classes.mood-rose="{Binding IsRose}"
+                          Classes.mood-violet="{Binding IsViolet}"
+                          Classes.mood-green="{Binding IsGreen}"
+                          Classes.mood-blue="{Binding IsBlue}"
+                          Padding="0"
+                          ToolTip.Tip="{Binding Reason}"
                           PointerPressed="OnSegmentPressed"
                           Cursor="Hand">
-                    <StackPanel Spacing="3">
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding Mood}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="1" Text="{Binding RangeText}" Classes="mono" FontSize="11" Foreground="{DynamicResource TextMuted}" />
-                      </Grid>
-                      <TextBlock Text="{Binding Track}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Reason}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"
-                                 IsVisible="{Binding Reason, Converter={x:Static conv:UiConverters.StringNotEmpty}}" />
-                    </StackPanel>
+                    <Grid RowDefinitions="*,Auto">
+                      <StackPanel Grid.Row="0" Spacing="3" Margin="11,9,11,9">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Classes="seg-title" Text="{Binding DisplayMood}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="1" Text="{Binding RangeText}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock Text="{Binding DisplayTrack}" Classes="mono" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding DisplayReason}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"
+                                   IsVisible="{Binding DisplayReason, Converter={x:Static conv:UiConverters.StringNotEmpty}}" />
+                      </StackPanel>
+                      <ProgressBar Grid.Row="1"
+                                   Classes="seg-progress"
+                                   Minimum="0" Maximum="100"
+                                   Value="{Binding Progress}" />
+                    </Grid>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
