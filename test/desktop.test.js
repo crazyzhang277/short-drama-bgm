@@ -265,7 +265,7 @@ test('episodeDetail and inspectBatch confine artifact paths inside output and re
   const batch = await inspectBatch({ videos: '', music: '', output, preflightEnabled: false });
   assert.deepEqual(batch.rows.map((r) => r.episode), ['ep1']);
   assert.equal(batch.rows[0].timelinePath, path.join(output, 'ep1_timeline.csv'));
-  assert.equal(batch.rows[0].finalVideoPath, path.join(output, 'ep1_final.mp4'));
+  assert.equal(batch.rows[0].finalVideoPath, path.join(output, 'ep1.mp4'));
 
   const detail = await episodeDetail({ output, episode: 'ep1' });
   assert.equal(detail.timelinePath, path.join(output, 'ep1_timeline.csv'));
@@ -373,5 +373,48 @@ test('inspectBatch normalizes object trackCount/null tracks and episodeDetail ma
   assert.equal(detail.timeline[0].track, '01_紧张\\pulse.wav');
   assert.equal(detail.timeline[0].reason, '转场切换');
   assert.equal(detail.timeline[0].duckSegments[0].start, 2.5);
-  assert.equal(detail.finalVideoPath, path.join(output, 'ep01_final.mov'));
+  assert.equal(detail.finalVideoPath, path.join(output, 'ep01.mov'));
+});
+
+test('custom outputVideoPattern and manual bgmVolumeDb validate safely and keep legacy state fallback', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-pattern-vol-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const videos = path.join(root, 'videos');
+  const music = path.join(root, 'music');
+  const output = path.join(root, 'output');
+  await Promise.all([fs.mkdir(videos), fs.mkdir(music), fs.mkdir(output)]);
+  await fs.writeFile(path.join(videos, '21.mp4'), 'placeholder');
+  await fs.writeFile(path.join(output, '.mvp-state.json'), JSON.stringify({
+    episodes: {
+      [path.resolve(path.join(videos, '21.mp4'))]: {
+        episode: '21',
+        videoPath: path.join(videos, '21.mp4'),
+        status: 'completed',
+        duration: 60,
+        finalVideoPath: path.join(output, '21_final.mp4'),
+      },
+    },
+  }), 'utf8');
+
+  // Legacy saved finalVideoPath inside output is still preserved
+  const legacyBatch = await inspectBatch({ videos, output, music, preflightEnabled: false });
+  assert.equal(legacyBatch.rows[0].finalVideoPath, path.join(output, '21_final.mp4'));
+
+  // Custom fallback applies when no legacy path is stored
+  await fs.writeFile(path.join(output, '.mvp-state.json'), JSON.stringify({ episodes: {} }), 'utf8');
+  const customBatch = await inspectBatch({ videos, output, music, preflightEnabled: false, outputVideoPattern: '{name}_成片' });
+  assert.equal(customBatch.rows[0].finalVideoPath, path.join(output, '21_成片.mp4'));
+
+  const defaultBatch = await inspectBatch({ videos, output, music, preflightEnabled: false });
+  assert.equal(defaultBatch.rows[0].finalVideoPath, path.join(output, '21.mp4'));
+
+  // Invalid bgmVolumeDb rejected before starting batch
+  await assert.rejects(
+    startBatch({ videos, music, output, transcribe: false, bgmVolumeDb: -30 }, () => {}),
+    /-24 到 \+6 dB/,
+  );
+  await assert.rejects(
+    startBatch({ videos, music, output, transcribe: false, bgmVolumeDb: 10 }, () => {}),
+    /-24 到 \+6 dB/,
+  );
 });

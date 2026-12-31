@@ -714,7 +714,7 @@ test('batch MVP renders Chinese paths, ducking, validation, and resume', async (
   assert.equal(first.failed, 0);
   assert.equal(first.completed, 2);
   assert.deepEqual(first.results.map((item) => item.episode), ['第2集', '第10集']);
-  const finalVideo = path.join(outputDir, '第2集_final.mp4');
+  const finalVideo = path.join(outputDir, '第2集.mp4');
   const finalMedia = await probe(finalVideo);
   assert.ok(finalMedia.streams.some((stream) => stream.codec_type === 'video'));
   assert.ok(finalMedia.streams.some((stream) => stream.codec_type === 'audio' && stream.codec_name === 'aac'));
@@ -831,7 +831,7 @@ test('selected outputs render only required artifacts and preserve deselected ol
 
   const oldFiles = new Map([
     ['样片_bgm.wav', 'keep old audio'],
-    ['样片_final.mp4', 'keep old video'],
+    ['样片.mp4', 'keep old video'],
     ['样片_transcript.json', 'keep old transcript'],
   ]);
   for (const [name, contents] of oldFiles) await fs.writeFile(path.join(outputDir, name), contents, 'utf8');
@@ -860,7 +860,7 @@ test('selected outputs render only required artifacts and preserve deselected ol
     outputTimeline: false, outputTranscript: false, duckDb: -10, fadeIn: 0.1, fadeOut: 0.1, ffmpeg, ffprobe,
   }, { log() {}, error() {} });
   assert.equal(videoOnly.completed, 1);
-  const finalVideo = await probe(path.join(outputDir, '样片_final.mp4'));
+  const finalVideo = await probe(path.join(outputDir, '样片.mp4'));
   assert.ok(finalVideo.streams.some((stream) => stream.codec_type === 'video'));
   assert.ok(finalVideo.streams.some((stream) => stream.codec_type === 'audio'));
   assert.equal(await fs.readFile(path.join(outputDir, '样片_bgm.wav'), 'utf8'), oldFiles.get('样片_bgm.wav'));
@@ -1167,7 +1167,7 @@ test('minimum produces two rendered songs at a visual cut and preserves the conf
   assert.equal(rows[1].split(',')[11], '2:15');
   assert.equal(Number(rows[1].split(',')[12]), 2.6);
   const bgm = await probe(path.join(outputDir, '转场_bgm.wav'));
-  const finalVideo = await probe(path.join(outputDir, '转场_final.mp4'));
+  const finalVideo = await probe(path.join(outputDir, '转场.mp4'));
   assert.ok(Math.abs(Number(bgm.format.duration) - 27.4) < 0.05);
   assert.ok(Math.abs(Number(finalVideo.format.duration) - 30) < 0.2);
   const state = JSON.parse(await fs.readFile(path.join(outputDir, '.mvp-state.json'), 'utf8'));
@@ -1177,7 +1177,34 @@ test('minimum produces two rendered songs at a visual cut and preserves the conf
 });
 
 test('csvEscape neutralizes formula prefixes while keeping negative numbers intact and parseArgs rejects prototype keys', () => {
-  const { csvEscape, parseArgs } = require('../src/mvp');
+  const { buildAudioFilter, buildMultiTrackFilter, csvEscape, parseArgs, resolveOutputVideoStem } = require('../src/mvp');
+  assert.equal(resolveOutputVideoStem('21', ''), '21');
+  assert.equal(resolveOutputVideoStem('21', '{name}'), '21');
+  assert.equal(resolveOutputVideoStem('21', '{name}_成片'), '21_成片');
+  assert.equal(resolveOutputVideoStem('21', '_配乐'), '21_配乐');
+  assert.equal(resolveOutputVideoStem('21', '../EP{name}:*'), '..EP21');
+  assert.equal(resolveOutputVideoStem('21', '..'), '21');
+
+  const noAutoWithManual = buildAudioFilter(10, { autoDuck: false, duckDb: -10, bgmVolumeDb: -6, fadeIn: 0, fadeOut: 0 }, []);
+  assert.match(noAutoWithManual, /volume=-6dB/);
+  assert.doesNotMatch(noAutoWithManual, /between\(t,/);
+  const multiManual = buildMultiTrackFilter(
+    [{ start: 0, end: 10, cueIn: 0, intensity: 2, speechRatio: 0.5 }],
+    10,
+    { autoDuck: false, duckDb: -10, bgmVolumeDb: -8, fadeIn: 0, fadeOut: 0, transitionFadeEnabled: false },
+    [],
+    true,
+    -16,
+  );
+  assert.match(multiManual, /volume=-8dB/);
+  assert.doesNotMatch(multiManual, /eval=frame/);
+
+  const parsed = parseArgs(['--videos', 'v', '--music', 'm', '--output', 'o', '--no-auto-duck', '--bgm-volume-db', '-6', '--output-video-pattern', '{name}_配乐']);
+  assert.equal(parsed.autoDuck, false);
+  assert.equal(parsed.bgmVolumeDb, -6);
+  assert.equal(parsed.outputVideoPattern, '{name}_配乐');
+  assert.throws(() => parseArgs(['--videos', 'v', '--music', 'm', '--output', 'o', '--bgm-volume-db', '12']), /-24 到 \+6/);
+
   assert.equal(csvEscape(-10), '-10');
   assert.equal(csvEscape('-10.000'), '-10.000');
   assert.equal(csvEscape('-28'), '-28');

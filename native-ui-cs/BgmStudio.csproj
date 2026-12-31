@@ -11,11 +11,11 @@
     <AssemblyName>自动配背景音乐工作台</AssemblyName>
     <RootNamespace>BgmStudio</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.5.4</Version>
+    <Version>0.5.5</Version>
     <Product>自动配背景音乐工作台</Product>
     <Company>BGM Studio</Company>
-    <FileVersion>0.5.4.0</FileVersion>
-    <AssemblyVersion>0.5.4.0</AssemblyVersion>
+    <FileVersion>0.5.5.0</FileVersion>
+    <AssemblyVersion>0.5.5.0</AssemblyVersion>
   </PropertyGroup>
 
   <ItemGroup>

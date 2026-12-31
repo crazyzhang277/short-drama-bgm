@@ -323,8 +323,14 @@
 
             <StackPanel Spacing="8" IsVisible="{Binding ShowAdvancedParams}">
               <Grid ColumnDefinitions="*,128">
-                <TextBlock Text="压低幅度 (dB)" Classes="label-muted" VerticalAlignment="Center" />
-                <NumericUpDown Grid.Column="1" Value="{Binding DuckDb}" Minimum="-24" Maximum="0" Increment="1" FormatString="0" HorizontalContentAlignment="Center" IsEnabled="{Binding AutoDuck}" />
+                <TextBlock Text="配乐音量 (dB)" Classes="label-muted" VerticalAlignment="Center"
+                           ToolTip.Tip="手动调节配乐整体音量（基于软件识别的对白响度基准，关闭自动压低时同样生效）" />
+                <NumericUpDown Grid.Column="1" Value="{Binding BgmVolumeDb}" Minimum="-24" Maximum="6" Increment="1" FormatString="0" HorizontalContentAlignment="Center" />
+              </Grid>
+              <Grid ColumnDefinitions="*,128">
+                <TextBlock Text="对白压低 (dB)" Classes="label-muted" VerticalAlignment="Center"
+                           ToolTip.Tip="开启「说话自动压低音乐」时，对白期间额外压低的幅度" />
+                <NumericUpDown Grid.Column="1" Value="{Binding DuckDb}" Minimum="-24" Maximum="0" Increment="1" FormatString="0" HorizontalContentAlignment="Center" />
               </Grid>
               <Grid ColumnDefinitions="*,128">
                 <TextBlock Text="淡入 / 淡出 (秒)" Classes="label-muted" VerticalAlignment="Center" />

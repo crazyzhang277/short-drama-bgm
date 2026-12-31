@@ -122,7 +122,7 @@ public sealed class FlexibleDuckSegmentsConverter : JsonConverter<List<List<doub
 
 public sealed class AppInfoResult
 {
-    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.4";
+    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.5";
     [JsonPropertyName("bundledRuntime")] public bool BundledRuntime { get; set; }
     [JsonPropertyName("running")] public bool Running { get; set; }
     [JsonPropertyName("node")] public string Node { get; set; } = "";
@@ -301,6 +301,7 @@ public sealed class EpisodeAnalysisDto
     [JsonPropertyName("planningSource")] public string? PlanningSource { get; set; }
     [JsonPropertyName("sceneCandidates")] public List<SceneCandidateDto>? SceneCandidates { get; set; }
     [JsonPropertyName("ducking")] public EpisodeDuckingDto? Ducking { get; set; }
+    [JsonPropertyName("bgmVolumeDb")] public double? BgmVolumeDb { get; set; }
 }
 
 public sealed class EpisodeDuckingDto

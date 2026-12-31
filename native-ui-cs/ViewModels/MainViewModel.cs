@@ -41,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation (0..5)
     [ObservableProperty] private int _activeTab;
     [ObservableProperty] private string _activePreset = "drama";
-    [ObservableProperty] private string _appVersion = "0.5.4";
+    [ObservableProperty] private string _appVersion = "0.5.5";
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private bool _isBackendReady;
     [ObservableProperty] private bool _isBatchRunning;
@@ -68,6 +68,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _transitionFadeEnabled = true;
     [ObservableProperty] private double _transitionFadeDuration = 0.8;
     [ObservableProperty] private double _duckDb = -10;
+    [ObservableProperty] private double _bgmVolumeDb = 0;
+    [ObservableProperty] private string _outputVideoPattern = "{name}";
     [ObservableProperty] private double _fadeIn = 2;
     [ObservableProperty] private double _fadeOut = 2;
     [ObservableProperty] private string _freezeTail = "0:00";
@@ -197,6 +199,8 @@ public sealed partial class MainViewModel : ObservableObject
             TransitionFadeEnabled = c.TransitionFadeEnabled;
             TransitionFadeDuration = c.TransitionFadeDuration;
             DuckDb = c.DuckDb;
+            BgmVolumeDb = c.BgmVolumeDb;
+            OutputVideoPattern = string.IsNullOrWhiteSpace(c.OutputVideoPattern) ? "{name}" : c.OutputVideoPattern;
             FadeIn = c.FadeIn;
             FadeOut = c.FadeOut;
             FreezeTail = c.FreezeTail;
@@ -233,6 +237,8 @@ public sealed partial class MainViewModel : ObservableObject
         Config.TransitionFadeEnabled = TransitionFadeEnabled;
         Config.TransitionFadeDuration = TransitionFadeDuration;
         Config.DuckDb = DuckDb;
+        Config.BgmVolumeDb = BgmVolumeDb;
+        Config.OutputVideoPattern = string.IsNullOrWhiteSpace(OutputVideoPattern) ? "{name}" : OutputVideoPattern.Trim();
         Config.FadeIn = FadeIn;
         Config.FadeOut = FadeOut;
         Config.FreezeTail = FreezeTail;
@@ -256,7 +262,7 @@ public sealed partial class MainViewModel : ObservableObject
             var info = await _rpc.CallAsync<AppInfoResult>("app:info");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.4" : info.Version;
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.5" : info.Version;
                 if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
                     OutputPath = info.Defaults.Output;
                 IsBackendReady = true;
@@ -304,6 +310,29 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnTransitionFadeEnabledChanged(bool value) => SyncToConfig();
     partial void OnTransitionFadeDurationChanged(double value) => SyncToConfig();
     partial void OnDuckDbChanged(double value) => SyncToConfig();
+    partial void OnBgmVolumeDbChanged(double value) => SyncToConfig();
+    partial void OnOutputVideoPatternChanged(string value)
+    {
+        OnPropertyChanged(nameof(OutputVideoNamePreview));
+        SyncToConfig();
+    }
+
+    public string OutputVideoNamePreview
+    {
+        get
+        {
+            const string sample = "21";
+            var raw = (OutputVideoPattern ?? "").Trim();
+            if (string.IsNullOrEmpty(raw)) raw = "{name}";
+            var expanded = raw.Contains("{name}", StringComparison.Ordinal)
+                ? raw.Replace("{name}", sample, StringComparison.Ordinal)
+                : sample + raw;
+            var invalid = Path.GetInvalidFileNameChars();
+            var cleaned = new string(expanded.Where(c => Array.IndexOf(invalid, c) < 0).ToArray()).TrimEnd('.', ' ').Trim();
+            if (string.IsNullOrEmpty(cleaned) || cleaned is "." or "..") cleaned = sample;
+            return $"预览：{cleaned}.mp4";
+        }
+    }
     partial void OnFreezeTailChanged(string value)
     {
         if (!_syncingFreezeTail)
@@ -524,10 +553,16 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         IsDuckingNow = ducked;
+        double trim = detail.Analysis?.BgmVolumeDb ?? 0;
         if (ducked)
         {
             var shownDb = db < 0 ? (int)Math.Round(Math.Abs(db)) : 10;
             AudioMeterText = $"音乐 −{shownDb} dB";
+        }
+        else if (Math.Abs(trim) >= 0.1)
+        {
+            var sign = trim > 0 ? "+" : "−";
+            AudioMeterText = $"音乐 {sign}{Math.Abs(Math.Round(trim))} dB";
         }
         else
         {
@@ -752,6 +787,8 @@ public sealed partial class MainViewModel : ObservableObject
             ["transitionFadeEnabled"] = cfg.TransitionFadeEnabled,
             ["transitionFadeDuration"] = cfg.TransitionFadeDuration,
             ["duckDb"] = cfg.DuckDb,
+            ["bgmVolumeDb"] = cfg.BgmVolumeDb,
+            ["outputVideoPattern"] = cfg.OutputVideoPattern,
             ["fadeIn"] = cfg.FadeIn,
             ["fadeOut"] = cfg.FadeOut,
             ["freezeTail"] = cfg.FreezeTail,
@@ -824,6 +861,8 @@ public sealed partial class MainViewModel : ObservableObject
                 transitionFadeEnabled = cfg.TransitionFadeEnabled,
                 transitionFadeDuration = cfg.TransitionFadeDuration,
                 duckDb = cfg.DuckDb,
+                bgmVolumeDb = cfg.BgmVolumeDb,
+                outputVideoPattern = cfg.OutputVideoPattern,
                 fadeIn = cfg.FadeIn,
                 fadeOut = cfg.FadeOut,
                 freezeTail = cfg.FreezeTail,
@@ -946,7 +985,7 @@ public sealed partial class MainViewModel : ObservableObject
         var seq = Interlocked.Increment(ref _detailSeq);
         try
         {
-            var detail = await _rpc.CallAsync<EpisodeDetailResult>("episode:detail", new { output = OutputPath, episode });
+            var detail = await _rpc.CallAsync<EpisodeDetailResult>("episode:detail", new { output = OutputPath, episode, outputVideoPattern = OutputVideoPattern });
             if (seq != Volatile.Read(ref _detailSeq)) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

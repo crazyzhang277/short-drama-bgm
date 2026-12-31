@@ -58,7 +58,7 @@
             <TextBlock Text="配乐分段" Classes="section-title" />
           </Border>
           <ScrollViewer Grid.Row="1">
-            <ItemsControl ItemsSource="{Binding CurrentDetail.Timeline}" Margin="10,7">
+            <ItemsControl ItemsSource="{Binding CurrentDetail.Timeline}" Margin="6,6">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Border Classes="seg-card"
@@ -69,12 +69,11 @@
                           Classes.mood-violet="{Binding IsViolet}"
                           Classes.mood-green="{Binding IsGreen}"
                           Classes.mood-blue="{Binding IsBlue}"
-                          Padding="0"
                           ToolTip.Tip="{Binding Reason}"
                           PointerPressed="OnSegmentPressed"
                           Cursor="Hand">
-                    <Grid RowDefinitions="*,Auto">
-                      <StackPanel Grid.Row="0" Spacing="3" Margin="11,9,11,6">
+                    <StackPanel>
+                      <StackPanel Spacing="3" Margin="12,9,12,6">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                           <TextBlock Grid.Column="0" Classes="seg-title" Text="{Binding DisplayMood}" TextTrimming="CharacterEllipsis" />
                           <TextBlock Grid.Column="1" Text="{Binding RangeText}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
@@ -83,11 +82,10 @@
                         <TextBlock Text="{Binding DisplayReason}" FontSize="11" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"
                                    IsVisible="{Binding DisplayReason, Converter={x:Static conv:UiConverters.StringNotEmpty}}" />
                       </StackPanel>
-                      <ProgressBar Grid.Row="1"
-                                   Classes="seg-progress"
+                      <ProgressBar Classes="seg-progress"
                                    Minimum="0" Maximum="100"
                                    Value="{Binding Progress}" />
-                    </Grid>
+                    </StackPanel>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

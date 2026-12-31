@@ -159,11 +159,15 @@ function buildProMultiTrackFilter(segments, duration, options, intervals, hasDia
     const fadeIn = index === 0 ? clamp(Number(options.fadeIn) || 0, 0, renderDuration) : Math.min(crossfade, renderDuration);
     const requestedFadeOut = segment.cliffhangerTail ? Math.min(Number(options.fadeOut) || 2, 0.7) : (Number(options.fadeOut) || 0);
     const fadeOut = index === segments.length - 1 ? clamp(requestedFadeOut, 0, renderDuration) : Math.min(crossfade, renderDuration);
+    const bgmVolumeDb = Number.isFinite(Number(options.bgmVolumeDb)) ? clamp(Number(options.bgmVolumeDb), -24, 6) : 0;
     filters.push('loudnorm=I=' + formatNumber(targetLufs) + ':TP=-1.5:LRA=11:print_format=none');
     filters.push('aresample=48000');
     filters.push('aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo');
     filters.push('asetnsamples=n=480:p=0');
     filters.push('asetpts=N/SR/TB');
+    if (bgmVolumeDb !== 0) {
+      filters.push('volume=' + formatNumber(bgmVolumeDb) + 'dB');
+    }
     if (options.autoDuck && localIntervals.length && options.duckDb < 0) {
       filters.push("volume=volume='" + buildAsymmetricDuckExpression(localIntervals, options.duckDb, { attack, release }) + "':eval=frame");
     }

@@ -31,7 +31,7 @@ const MOOD_RULES = [
 ];
 
 function usage() {
-  return `用法:\n  node src/cli.js --videos <视频文件或目录> --music <BGM目录> --output <输出目录> [选项]\n\n选项:\n  --transcripts <目录>  读取与视频同名的 JSON 字幕时间段\n  --transcribe           调用 tools/transcribe.py + faster-whisper（需另行安装 Python/依赖）\n  --mood <标签>          覆盖自动情绪判断，必须匹配 BGM 子目录\n  --allow-unverified-music  允许未确认曲目（默认严格纯音乐，首次分析请用桌面版）\n  --no-auto-duck         关闭默认开启的对白压低\n  --duck-db <-10>        对白时 BGM 增益，默认 -10\n  --freeze-tail <秒:帧>  片尾定格时长，定格期间不铺 BGM，默认 0:00\n  --fade-in <秒>         首部淡入，默认 2\n  --fade-out <秒>        尾部淡出，默认 2\n  --overwrite            明确允许覆盖已有输出\n  --ffmpeg <路径>        指定 ffmpeg 可执行文件\n  --ffprobe <路径>       指定 ffprobe 可执行文件\n  --help                 显示帮助\n\n输出文件: <集名>_final.<原视频扩展名>（原视频画面 + 原音 + BGM）、_bgm.wav、_timeline.csv、_transcript.json。\nBGM 目录约定:\n  BGM/悬疑/*.mp3   BGM/紧张/*.wav   BGM/默认/*.mp3\n  也支持直接放在 BGM/ 根目录，根目录曲目视为“默认”。`;
+  return `用法:\n  node src/cli.js --videos <视频文件或目录> --music <BGM目录> --output <输出目录> [选项]\n\n选项:\n  --transcripts <目录>  读取与视频同名的 JSON 字幕时间段\n  --transcribe           调用 tools/transcribe.py + faster-whisper（需另行安装 Python/依赖）\n  --mood <标签>          覆盖自动情绪判断，必须匹配 BGM 子目录\n  --allow-unverified-music  允许未确认曲目（默认严格纯音乐，首次分析请用桌面版）\n  --no-auto-duck         关闭默认开启的对白压低\n  --duck-db <-10>        对白时 BGM 增益，默认 -10\n  --bgm-volume-db <0>    配乐整体音量微调（dB，-24 到 +6），关闭自动压低时同样生效\n  --output-video-pattern <模板>  输出视频命名模板（默认 {name}，不加 _final）\n  --freeze-tail <秒:帧>  片尾定格时长，定格期间不铺 BGM，默认 0:00\n  --fade-in <秒>         首部淡入，默认 2\n  --fade-out <秒>        尾部淡出，默认 2\n  --overwrite            明确允许覆盖已有输出\n  --ffmpeg <路径>        指定 ffmpeg 可执行文件\n  --ffprobe <路径>       指定 ffprobe 可执行文件\n  --help                 显示帮助\n\n输出文件: <自定义名>.<原视频扩展名>（默认与原视频同名，原画面 + 原音 + BGM）、_bgm.wav、_timeline.csv、_transcript.json。\nBGM 目录约定:\n  BGM/悬疑/*.mp3   BGM/紧张/*.wav   BGM/默认/*.mp3\n  也支持直接放在 BGM/ 根目录，根目录曲目视为“默认”。`;
 }
 
 function parseArgs(argv) {
@@ -45,6 +45,8 @@ function parseArgs(argv) {
     autoDuck: true,
     strictInstrumental: true,
     duckDb: -10,
+    bgmVolumeDb: 0,
+    outputVideoPattern: '{name}',
     freezeTail: '0:00',
     fadeIn: 2,
     fadeOut: 2,
@@ -67,9 +69,9 @@ function parseArgs(argv) {
     const value = argv[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${arg} 缺少值`);
     if (!Object.hasOwn(options, key)) throw new Error(`无法识别参数: ${arg}`);
-    if (['duckDb', 'fadeIn', 'fadeOut'].includes(key)) {
+    if (['duckDb', 'bgmVolumeDb', 'fadeIn', 'fadeOut'].includes(key)) {
       options[key] = Number(value);
-      if (!Number.isFinite(options[key]) || options[key] < 0 && key !== 'duckDb') {
+      if (!Number.isFinite(options[key]) || (options[key] < 0 && !['duckDb', 'bgmVolumeDb'].includes(key))) {
         throw new Error(`${arg} 必须是有效数字`);
       }
     } else {
@@ -81,8 +83,27 @@ function parseArgs(argv) {
     if (!options[key]) throw new Error(`缺少必填参数 --${key}`);
   }
   if (options.duckDb > 0) throw new Error('--duck-db 应为 0 或负数');
+  if (options.bgmVolumeDb < -24 || options.bgmVolumeDb > 6) throw new Error('--bgm-volume-db 应在 -24 到 +6 之间');
   if (!/^\d+:\d+$/.test(options.freezeTail)) throw new Error('--freeze-tail 格式应为 秒:帧，例如 2:15');
   return options;
+}
+
+function normalizeOutputVideoPattern(pattern) {
+  const raw = String(pattern ?? '').trim();
+  return raw || '{name}';
+}
+
+function resolveOutputVideoStem(episode, pattern) {
+  const normalized = normalizeOutputVideoPattern(pattern);
+  const expanded = normalized.includes('{name}')
+    ? normalized.replaceAll('{name}', episode)
+    : episode + normalized;
+  const sanitized = expanded
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  if (!sanitized || sanitized === '.' || sanitized === '..') return episode;
+  return sanitized;
 }
 
 function naturalCompare(a, b) {
@@ -799,6 +820,8 @@ function buildAudioFilter(duration, options, intervals) {
   const fadeOut = clamp(Number(options.fadeOut) || 0, 0, duration);
   if (fadeIn > 0) filters.push('afade=t=in:st=0:d=' + formatNumber(fadeIn));
   if (fadeOut > 0) filters.push('afade=t=out:st=' + formatNumber(Math.max(0, duration - fadeOut)) + ':d=' + formatNumber(fadeOut));
+  const bgmVolumeDb = Number.isFinite(Number(options.bgmVolumeDb)) ? clamp(Number(options.bgmVolumeDb), -24, 6) : 0;
+  if (bgmVolumeDb !== 0) filters.push('volume=' + formatNumber(bgmVolumeDb) + 'dB');
   if (options.autoDuck && intervals.length && options.duckDb < 0) {
     const duckVolume = formatNumber(Math.pow(10, options.duckDb / 20));
     const expressions = intervals.map(({ start, end }) => {
@@ -952,8 +975,10 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
   const episode = path.parse(videoPath).name;
   const outputPath = path.join(outputDir, episode + '_bgm.wav');
   const timelinePath = path.join(outputDir, episode + '_timeline.csv');
-  const finalVideoPath = path.join(outputDir, episode + '_final' + (path.extname(videoPath).toLowerCase() || '.mp4'));
-  const tempFinalVideoPath = path.join(outputDir, episode + '_final.part' + (path.extname(videoPath).toLowerCase() || '.mp4'));
+  const videoExt = path.extname(videoPath).toLowerCase() || '.mp4';
+  const outputVideoStem = resolveOutputVideoStem(episode, options.outputVideoPattern);
+  const finalVideoPath = path.join(outputDir, outputVideoStem + videoExt);
+  const tempFinalVideoPath = path.join(outputDir, outputVideoStem + '.part' + videoExt);
   const asrTranscriptPath = path.join(outputDir, episode + '_transcript.json');
   const tempTranscriptOutputPath = asrTranscriptPath + '.part';
   const stateKey = normalizePath(videoPath);
@@ -1020,6 +1045,9 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
       };
     }
 
+    if (selectedOutputs.outputVideo && normalizePath(finalVideoPath).toLowerCase() === normalizePath(videoPath).toLowerCase()) {
+      throw new Error('输出路径与原视频路径重合，已阻止覆盖；请更换输出目录，或在设置中修改输出视频命名模板（如 {name}_配乐）');
+    }
     if (!groups.size) throw new Error(libraryUnavailableReason);
     const ownsOutput = existing?.outputPath === outputPath;
     const ownsTimeline = existing?.timelinePath === timelinePath;
@@ -1050,6 +1078,7 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
       transcriptionLanguage,
       transcript: transcriptStat && [transcript.path, transcriptStat.size, transcriptStat.mtimeMs],
       duckDb: options.duckDb,
+      bgmVolumeDb: Number.isFinite(Number(options.bgmVolumeDb)) ? clamp(Number(options.bgmVolumeDb), -24, 6) : 0,
       autoDuck: options.autoDuck,
       freezeTail: options.freezeTail || '0:00',
       maxTracksPerEpisode: options.maxTracksPerEpisode > 0 ? options.maxTracksPerEpisode : undefined,
@@ -1335,6 +1364,7 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
       segments: musicPlan.segments, timings, scenePriority: options.scenePriority !== false, trackCount: musicPlan.trackCount,
       needsReview: Boolean(sceneError || !musicPlan.trackCount.met || musicPlan.segments.some((segment) => segment.review) || originalMusicSuspected),
       ducking: { enabled: Boolean(duckIntervals.length), db: duckIntervals.length ? options.duckDb : 0, attackSeconds: duckIntervals.length ? (options.adaptiveLoudness !== false ? 0.08 : 0.12) : 0, releaseSeconds: duckIntervals.length ? (options.adaptiveLoudness !== false ? 0.42 : 0.12) : 0, intervals: duckIntervals },
+      bgmVolumeDb: Number.isFinite(Number(options.bgmVolumeDb)) ? clamp(Number(options.bgmVolumeDb), -24, 6) : 0,
       dialogueLufs,
       originalAudioPreserved: probe.hasAudio, originalMusicChecked: Boolean(probe.hasAudio && prosodyCurve.length >= 6), originalMusicSuspected,
     };
@@ -1405,8 +1435,9 @@ async function runBatch(options, logger = console) {
   const sources = new Set([...allVideos, ...[...scannedGroups.values()].flat()].map((file) => normalizePath(file).toLowerCase()));
   for (const video of videos) {
     const episode = path.parse(video).name;
-    const targets = [options.outputAudio !== false && `${episode}_bgm.wav`, options.outputVideo !== false && `${episode}_final${path.extname(video).toLowerCase()}`].filter(Boolean);
-    for (const target of targets) if (sources.has(path.join(outputPath, target).toLowerCase())) throw new Error('输出路径与输入素材重合，已阻止覆盖；请选择独立输出目录：' + target);
+    const outputVideoName = `${resolveOutputVideoStem(episode, options.outputVideoPattern)}${path.extname(video).toLowerCase() || '.mp4'}`;
+    const targets = [options.outputAudio !== false && `${episode}_bgm.wav`, options.outputVideo !== false && outputVideoName].filter(Boolean);
+    for (const target of targets) if (sources.has(path.join(outputPath, target).toLowerCase())) throw new Error('输出路径与输入素材重合，已阻止覆盖；请选择独立输出目录或修改输出视频命名模板（如 {name}_配乐）：' + target);
   }
   logger.progress?.({ stage: 'checking-library', total: videos.length });
   const cachedLibrary = await readLibrary(musicPath, options);
@@ -1540,9 +1571,11 @@ module.exports = {
   inferMood,
   inspectMusicCatalog,
   mergeIntervals,
+  normalizeOutputVideoPattern,
   normalizeTranscript,
   parseSceneCandidates,
   parseArgs,
+  resolveOutputVideoStem,
   runBatch,
   runTranscriber,
   scanMusic,

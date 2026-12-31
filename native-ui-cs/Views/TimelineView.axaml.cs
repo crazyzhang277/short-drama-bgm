@@ -1,6 +1,11 @@
 using System;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Styling;
 using BgmStudio.Models;
 using BgmStudio.ViewModels;
 
@@ -41,12 +46,28 @@ public partial class TimelineView : UserControl
         if (_boundVm is not null) _boundVm.SceneCutCrossed += Monitor.TriggerCutFlash;
     }
 
-    private void OnSegmentPressed(object? sender, PointerPressedEventArgs e)
+    private async void OnSegmentPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Border { DataContext: TimelineSegmentDto seg })
+        if (sender is Border border && border.DataContext is TimelineSegmentDto seg)
         {
             if (DataContext is MainViewModel vm) vm.PlayheadSeconds = seg.Start;
             Monitor.SeekTo(seg.Start);
+
+            var bounce = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(320),
+                Easing = new BackEaseOut(),
+                Children =
+                {
+                    new KeyFrame { Cue = new Cue(0.0), Setters = { new Setter(ScaleTransform.ScaleXProperty, 0.96), new Setter(ScaleTransform.ScaleYProperty, 0.96) } },
+                    new KeyFrame { Cue = new Cue(0.55), Setters = { new Setter(ScaleTransform.ScaleXProperty, 1.032), new Setter(ScaleTransform.ScaleYProperty, 1.032) } },
+                    new KeyFrame { Cue = new Cue(1.0), Setters = { new Setter(ScaleTransform.ScaleXProperty, 1.01), new Setter(ScaleTransform.ScaleYProperty, 1.01) } },
+                }
+            };
+            border.RenderTransformOrigin = RelativePoint.Center;
+            border.RenderTransform = new ScaleTransform(1, 1);
+            try { await bounce.RunAsync(border); }
+            finally { border.ClearValue(RenderTransformProperty); }
         }
     }
 

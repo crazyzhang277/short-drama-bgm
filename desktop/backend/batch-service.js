@@ -8,7 +8,7 @@ const { promisify } = require('node:util');
 const path = require('node:path');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
-const { AUDIO_EXTENSIONS, DEFAULT_TRANSITION_FADE_SECONDS, VIDEO_EXTENSIONS, inspectMusicCatalog, runBatch, runTranscriber, scanMusic, scanVideos } = require('../../src/mvp');
+const { AUDIO_EXTENSIONS, DEFAULT_TRANSITION_FADE_SECONDS, VIDEO_EXTENSIONS, inspectMusicCatalog, normalizeOutputVideoPattern, resolveOutputVideoStem, runBatch, runTranscriber, scanMusic, scanVideos } = require('../../src/mvp');
 const { filterLibrary, getVocalModelStatus, readLibrary, writeLibrary, reviewTrack } = require('../../src/music-library');
 const { getSemanticModelStatus } = require('../../src/semantic-matcher');
 const { detectMultiModalScenes } = require('../../src/scene-detector');
@@ -33,6 +33,8 @@ const DEFAULTS = {
   planningMode: 'auto',
   preflightEnabled: true,
   autoDuck: true,
+  bgmVolumeDb: 0,
+  outputVideoPattern: '{name}',
   maxTracksPerEpisode: 3,
   outputAudio: true,
   outputVideo: true,
@@ -255,7 +257,8 @@ async function assertRunConfig(input, runtime = {}) {
     planningMode: ['auto', 'auto-only', 'web-ai'].includes(input?.planningMode) ? input.planningMode : DEFAULTS.planningMode,
     preflightEnabled: input?.preflightEnabled === undefined ? DEFAULTS.preflightEnabled : input.preflightEnabled,
     scenePriority: input?.scenePriority === undefined ? DEFAULTS.scenePriority : input.scenePriority,
-    duckDb: asNumber(input?.duckDb, -10), fadeIn: Math.max(0, asNumber(input?.fadeIn, 2)), fadeOut: Math.max(0, asNumber(input?.fadeOut, 2)), freezeTail: cleanPath(input?.freezeTail) || '0:00',
+    duckDb: asNumber(input?.duckDb, -10), bgmVolumeDb: asNumber(input?.bgmVolumeDb, 0), fadeIn: Math.max(0, asNumber(input?.fadeIn, 2)), fadeOut: Math.max(0, asNumber(input?.fadeOut, 2)), freezeTail: cleanPath(input?.freezeTail) || '0:00',
+    outputVideoPattern: normalizeOutputVideoPattern(input?.outputVideoPattern),
     transitionFadeEnabled: input?.transitionFadeEnabled === undefined ? DEFAULTS.transitionFadeEnabled : input.transitionFadeEnabled,
     transitionFadeDuration,
     skipCompleted: input?.skipCompleted === undefined ? DEFAULTS.skipCompleted : input.skipCompleted,
@@ -270,6 +273,7 @@ async function assertRunConfig(input, runtime = {}) {
   if (!['all', 'unfinished', 'failed', 'episode'].includes(config.runMode)) throw new Error('不支持的批次恢复方式');
   if (config.runMode === 'episode' && !config.episodeVideoPath) throw new Error('请先选择需要重新生成的视频');
   if (config.duckDb > 0) throw new Error('对白 ducking 增益必须是 0 或负数');
+  if (config.bgmVolumeDb < -24 || config.bgmVolumeDb > 6) throw new Error('配乐音量微调应在 -24 到 +6 dB 之间');
   if (typeof config.transitionFadeEnabled !== 'boolean') throw new Error('曲目衔接淡入淡出必须使用开关值');
   if (typeof config.scenePriority !== 'boolean') throw new Error('转场必换曲必须使用开关值');
   if (typeof config.skipCompleted !== 'boolean') throw new Error('跳过已完成必须使用开关值');
@@ -377,7 +381,7 @@ async function inspectBatch(input = {}) {
       outputTranscript: item.outputTranscript !== false,
       transcribe: item.transcribe === undefined ? Boolean(config.transcribe) : Boolean(item.transcribe),
       outputPath: item.outputAudio === false || !safeEp ? '' : confineArtifactPath(output, item.outputPath, `${episode}_bgm.wav`, AUDIO_EXT_ONLY),
-      finalVideoPath: item.outputVideo === false || !safeEp ? '' : confineArtifactPath(output, item.finalVideoPath, `${episode}_final${extension.toLowerCase()}`, VIDEO_EXTENSIONS),
+      finalVideoPath: item.outputVideo === false || !safeEp ? '' : confineArtifactPath(output, item.finalVideoPath, `${resolveOutputVideoStem(episode, config.outputVideoPattern)}${extension.toLowerCase()}`, VIDEO_EXTENSIONS),
       timelinePath: item.outputTimeline === false || !safeEp ? '' : confineArtifactPath(output, item.timelinePath, `${episode}_timeline.csv`, CSV_EXT_ONLY),
       transcriptPath: item.outputTranscript === false || !safeEp ? '' : confineArtifactPath(output, item.transcriptPath, `${episode}_transcript.json`, JSON_EXT_ONLY),
       error: item.error || '',
@@ -528,7 +532,8 @@ async function diagnostics(input = {}, runtime = {}, versions = {}) {
   const config = { ...DEFAULTS, ...input, ...runtime };
   const [tools, model] = await Promise.all([inspectTools(config), modelInfo(cleanPath(config.modelPath) || DEFAULTS.modelPath)]);
   const settings = Object.fromEntries(['transcribe', 'autoDuck', 'scenePriority', 'overwrite', 'skipCompleted', 'outputAudio', 'outputVideo', 'outputTimeline', 'outputTranscript'].map((key) => [key, Boolean(config[key])]));
-  for (const key of ['duckDb', 'fadeIn', 'fadeOut', 'transitionFadeDuration', 'minTracksPerEpisode', 'maxTracksPerEpisode']) settings[key] = Number.isFinite(Number(config[key])) ? Number(config[key]) : '未设置';
+  for (const key of ['duckDb', 'bgmVolumeDb', 'fadeIn', 'fadeOut', 'transitionFadeDuration', 'minTracksPerEpisode', 'maxTracksPerEpisode']) settings[key] = Number.isFinite(Number(config[key])) ? Number(config[key]) : '未设置';
+  settings.outputVideoPattern = normalizeOutputVideoPattern(config.outputVideoPattern);
   settings.transitionFadeEnabled = config.transitionFadeEnabled !== false;
   settings.freezeTail = /^\d+:\d+$/.test(config.freezeTail) ? config.freezeTail : '无效或未设置';
   return JSON.stringify({ 软件版本: versions.version || require('../../package.json').version, Node: process.version, Electron: versions.electron || process.versions.electron || '未启动桌面运行时', 系统: process.platform, FFmpeg: tools.ffmpeg, ffprobe: tools.ffprobe, 转录模型: { ready: model.exists, sizeBytes: model.sizeBytes }, 路径配置: Object.fromEntries(['videos', 'music', 'output', 'transcripts'].map((key) => [key, Boolean(cleanPath(config[key]))])), 配置摘要: settings, 最近错误: errorCategory([...runLogs].reverse().find((entry) => entry.level === 'error')?.message), 隐私: '已省略用户目录、素材文件名、转录内容和原始错误文本' }, null, 2);
@@ -576,7 +581,8 @@ async function episodeDetail(input = {}) {
     ? publicTranscriptPath
     : (cacheValid && await exists(cachedTranscriptPath) ? cachedTranscriptPath : '');
   const finalExt = path.extname(stateEntry.videoPath || '').toLowerCase() || '.mp4';
-  const finalVideoPath = stateEntry.outputVideo === false ? '' : confineArtifactPath(output, stateEntry.finalVideoPath, `${episode}_final${finalExt}`, VIDEO_EXTENSIONS);
+  const fallbackStem = resolveOutputVideoStem(episode, input?.outputVideoPattern);
+  const finalVideoPath = stateEntry.outputVideo === false ? '' : confineArtifactPath(output, stateEntry.finalVideoPath, `${fallbackStem}${finalExt}`, VIDEO_EXTENSIONS);
   const finalVideoExists = await exists(finalVideoPath);
   const timeline = timelinePath ? parseCsv(await fs.readFile(timelinePath, 'utf8')) : [];
   const transcriptRaw = transcriptPath ? await readJson(transcriptPath, null) : null;

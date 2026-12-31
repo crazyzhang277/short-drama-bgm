@@ -384,28 +384,37 @@
     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
   </Style>
 
-  <!-- Mood-coded Segment Cards with smooth active tint & inset progress bar (matches web showcase .seg / .seg.on) -->
+  <!-- Mood-coded Segment Cards with tactile spring scale, soft shadow & inset rounded progress bar -->
   <Style Selector="Border.seg-card">
     <Setter Property="CornerRadius" Value="9" />
     <Setter Property="Padding" Value="0" />
-    <Setter Property="Margin" Value="0,3" />
+    <Setter Property="Margin" Value="6,4" />
     <Setter Property="Background" Value="{DynamicResource SurfaceSubtle}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
     <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.24" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.24" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="BackEaseOut" />
+        <BrushTransition Property="Background" Duration="0:0:0.26" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.26" />
         <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.24" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.seg-card:pointerover">
     <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
+    <Setter Property="RenderTransform" Value="scale(1.014)" />
+    <Setter Property="BoxShadow" Value="0 4 12 0 #16000000" />
+  </Style>
+  <Style Selector="Border.seg-card:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.972)" />
   </Style>
   <Style Selector="Border.seg-card.active">
-    <Setter Property="BoxShadow" Value="0 2 8 0 #14000000" />
+    <Setter Property="RenderTransform" Value="scale(1.01)" />
+    <Setter Property="BoxShadow" Value="0 3 12 0 #1A000000" />
   </Style>
   <Style Selector="Border.seg-card TextBlock.seg-title">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -417,7 +426,7 @@
     <Setter Property="MinWidth" Value="0" />
     <Setter Property="Height" Value="3" />
     <Setter Property="MinHeight" Value="3" />
-    <Setter Property="Margin" Value="11,0,11,7" />
+    <Setter Property="Margin" Value="12,0,12,8" />
     <Setter Property="Background" Value="#14000000" />
     <Setter Property="CornerRadius" Value="1.5" />
     <Setter Property="Transitions">

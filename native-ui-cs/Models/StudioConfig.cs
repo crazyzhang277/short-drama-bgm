@@ -25,6 +25,8 @@ public sealed class StudioConfig
     [JsonPropertyName("preflightEnabled")] public bool PreflightEnabled { get; set; } = true;
     [JsonPropertyName("scenePriority")] public bool ScenePriority { get; set; } = true;
     [JsonPropertyName("duckDb")] public double DuckDb { get; set; } = -10;
+    [JsonPropertyName("bgmVolumeDb")] public double BgmVolumeDb { get; set; } = 0;
+    [JsonPropertyName("outputVideoPattern")] public string OutputVideoPattern { get; set; } = "{name}";
     [JsonPropertyName("fadeIn")] public double FadeIn { get; set; } = 2;
     [JsonPropertyName("fadeOut")] public double FadeOut { get; set; } = 2;
     [JsonPropertyName("freezeTail")] public string FreezeTail { get; set; } = "0:00";
@@ -45,7 +47,7 @@ public sealed class StudioConfig
 public sealed class UpdateState
 {
     public string Status { get; set; } = "idle"; // idle, checking, available, not-available, downloading, downloaded, installing, error
-    public string CurrentVersion { get; set; } = "0.5.4";
+    public string CurrentVersion { get; set; } = "0.5.5";
     public string LatestVersion { get; set; } = "";
     public string DownloadUrl { get; set; } = "";
     public string ExpectedSha512 { get; set; } = "";

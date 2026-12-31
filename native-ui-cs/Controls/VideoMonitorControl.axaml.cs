@@ -98,8 +98,26 @@ public partial class VideoMonitorControl : UserControl
         else if (change.Property == SceneTagProperty)
         {
             var tag = SceneTag ?? "";
+            var changed = !string.Equals(SceneTagText.Text, tag, StringComparison.Ordinal);
             SceneTagText.Text = tag;
-            SceneTagBorder.IsVisible = !string.IsNullOrWhiteSpace(tag) && !PlaceholderPanel.IsVisible;
+            var visible = !string.IsNullOrWhiteSpace(tag) && !PlaceholderPanel.IsVisible;
+            SceneTagBorder.IsVisible = visible;
+            if (visible && changed)
+            {
+                SceneTagBorder.RenderTransformOrigin = RelativePoint.Center;
+                SceneTagBorder.RenderTransform = new ScaleTransform(1, 1);
+                var pop = new Animation
+                {
+                    Duration = TimeSpan.FromMilliseconds(260),
+                    Easing = new BackEaseOut(),
+                    Children =
+                    {
+                        new KeyFrame { Cue = new Cue(0.0), Setters = { new Setter(OpacityProperty, 0.35), new Setter(ScaleTransform.ScaleXProperty, 0.90), new Setter(ScaleTransform.ScaleYProperty, 0.90) } },
+                        new KeyFrame { Cue = new Cue(1.0), Setters = { new Setter(OpacityProperty, 1.0), new Setter(ScaleTransform.ScaleXProperty, 1.0), new Setter(ScaleTransform.ScaleYProperty, 1.0) } },
+                    }
+                };
+                _ = pop.RunAsync(SceneTagBorder);
+            }
         }
     }
 

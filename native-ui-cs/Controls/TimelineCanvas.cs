@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using BgmStudio.Models;
 
 namespace BgmStudio.Controls;
@@ -49,6 +50,11 @@ public sealed class TimelineCanvas : Control
     private bool _dragging;
     private int _hoverSegmentIndex = -1;
     private double _scrollOffsetSec;
+    private readonly DispatcherTimer _animTimer;
+    private double[] _dialGlows = [];
+    private double[] _segGlows = [];
+    private double[] _segHoverGlows = [];
+    private bool _animDirty;
 
     private const double LabelWidth = 68;
     private const double RulerHeight = 28;
@@ -67,6 +73,29 @@ public sealed class TimelineCanvas : Control
         MinHeight = 166;
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Hand);
+        _animTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _animTimer.Tick += (_, _) => InvalidateVisual();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DetailProperty)
+        {
+            _dialGlows = [];
+            _segGlows = [];
+            _segHoverGlows = [];
+        }
+        if (change.Property == PlayheadSecondsProperty || change.Property == DetailProperty)
+        {
+            if (!_animTimer.IsEnabled) _animTimer.Start();
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _animTimer.Stop();
+        base.OnDetachedFromVisualTree(e);
     }
 
     private bool HasTimelineData => Detail is not null && Detail.Duration > 0 && (Detail.Timeline.Count > 0 || Detail.Transcript.Count > 0);
@@ -129,6 +158,7 @@ public sealed class TimelineCanvas : Control
         if (hovered != _hoverSegmentIndex)
         {
             _hoverSegmentIndex = hovered;
+            if (!_animTimer.IsEnabled) _animTimer.Start();
             InvalidateVisual();
         }
     }
@@ -149,6 +179,7 @@ public sealed class TimelineCanvas : Control
         if (_hoverSegmentIndex != -1)
         {
             _hoverSegmentIndex = -1;
+            if (!_animTimer.IsEnabled) _animTimer.Start();
             InvalidateVisual();
         }
     }
@@ -230,25 +261,66 @@ public sealed class TimelineCanvas : Control
             return;
         }
 
-        // 2. Dialogue blocks (active block glows softly with cobalt halo)
-        var dialBrush = new SolidColorBrush(Color.Parse(isDark ? "#334155" : "#CBD5E1"), isDark ? 0.8 : 0.72);
-        var dialActiveBrush = new SolidColorBrush(Color.Parse(isDark ? "#3B82F6" : "#2563EB"));
-        var dialHaloBrush = new SolidColorBrush(Color.Parse(isDark ? "#3B82F6" : "#2563EB"), isDark ? 0.24 : 0.16);
-        foreach (var line in Detail.Transcript)
+        _animDirty = false;
+
+        // 2. Dialogue blocks (smoothly animated rising gradient glow — zero harsh snap)
+        var dialInactiveColor = Color.Parse(isDark ? "#334155" : "#CBD5E1");
+        var dialActiveColor = Color.Parse(isDark ? "#3B82F6" : "#2563EB");
+        if (_dialGlows.Length != Detail.Transcript.Count)
         {
+            _dialGlows = new double[Detail.Transcript.Count];
+            for (int i = 0; i < Detail.Transcript.Count; i++)
+            {
+                var ln = Detail.Transcript[i];
+                _dialGlows[i] = (PlayheadSeconds >= ln.Start && PlayheadSeconds <= ln.End) ? 1.0 : 0.0;
+            }
+        }
+        for (int i = 0; i < Detail.Transcript.Count; i++)
+        {
+            var line = Detail.Transcript[i];
+            double target = (PlayheadSeconds >= line.Start && PlayheadSeconds <= line.End) ? 1.0 : 0.0;
+            _dialGlows[i] = StepLerp(_dialGlows[i], target, target > _dialGlows[i] ? 0.24 : 0.14);
+            double g = _dialGlows[i];
+
             double x1 = Math.Max(LabelWidth, TimeToX(line.Start, trackW));
             double x2 = Math.Min(LabelWidth + trackW, TimeToX(line.End, trackW));
             if (x2 <= x1 + 1) continue;
-            bool active = PlayheadSeconds >= line.Start && PlayheadSeconds <= line.End;
-            var dRect = new Rect(x1, yDial + 5, Math.Max(2, x2 - x1), DialogueTrackH - 10);
-            if (active)
+
+            var dRect = new Rect(x1, yDial + 5 - g * 1.2, Math.Max(2, x2 - x1), DialogueTrackH - 10 + g * 2.4);
+            if (g > 0.02)
             {
-                ctx.DrawRectangle(dialHaloBrush, null, new RoundedRect(dRect.Inflate(3), 5));
+                var haloBrush = new SolidColorBrush(dialActiveColor, g * (isDark ? 0.28 : 0.18));
+                ctx.DrawRectangle(haloBrush, null, new RoundedRect(dRect.Inflate(2.5 + g * 1.5), 5.5));
             }
-            ctx.DrawRectangle(active ? dialActiveBrush : dialBrush, null, new RoundedRect(dRect, 3.5));
+            var baseCol = LerpColor(dialInactiveColor, dialActiveColor, g);
+            var topCol = LerpColor(dialInactiveColor, Color.Parse(isDark ? "#60A5FA" : "#3B82F6"), g);
+            var grad = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb((byte)(isDark ? 215 + 40 * g : 190 + 65 * g), topCol.R, topCol.G, topCol.B), 0),
+                    new GradientStop(Color.FromArgb((byte)(isDark ? 200 + 55 * g : 185 + 70 * g), baseCol.R, baseCol.G, baseCol.B), 1),
+                }
+            };
+            ctx.DrawRectangle(grad, null, new RoundedRect(dRect, 4));
         }
 
-        // 3. BGM mood segments (website 6-color palette + clean names + active bottom progress)
+        // 3. BGM mood segments (soft vertical gradient + smooth crossfade color bridges + rising playhead glow)
+        if (_segGlows.Length != Detail.Timeline.Count)
+        {
+            _segGlows = new double[Detail.Timeline.Count];
+            _segHoverGlows = new double[Detail.Timeline.Count];
+            for (int i = 0; i < Detail.Timeline.Count; i++)
+            {
+                var sg = Detail.Timeline[i];
+                bool on = PlayheadSeconds >= sg.Start && (PlayheadSeconds < sg.End || (i == Detail.Timeline.Count - 1 && PlayheadSeconds <= sg.End + 0.05));
+                _segGlows[i] = on ? 1.0 : 0.0;
+                _segHoverGlows[i] = i == _hoverSegmentIndex ? 1.0 : 0.0;
+            }
+        }
+        var surfaceTint = Color.Parse(isDark ? "#1F2229" : "#FFFFFF");
         for (int i = 0; i < Detail.Timeline.Count; i++)
         {
             var seg = Detail.Timeline[i];
@@ -257,25 +329,68 @@ public sealed class TimelineCanvas : Control
             if (x2 <= x1 + 2) continue;
 
             var (bgCol, bdCol, fgCol) = MoodStyle.GetColors(seg.Mood, isDark);
-            var fill = new SolidColorBrush(bgCol);
-            var border = new SolidColorBrush(bdCol);
-            var fg = new SolidColorBrush(fgCol);
             bool hovered = i == _hoverSegmentIndex;
             bool active = PlayheadSeconds >= seg.Start && (PlayheadSeconds < seg.End || (i == Detail.Timeline.Count - 1 && PlayheadSeconds <= seg.End + 0.05));
-            var rect = new Rect(x1 + 1, yBgm + 4, Math.Max(4, x2 - x1 - 2), BgmTrackH - 8);
-            var segPen = new Pen(hovered ? accent : border, active || hovered ? 1.6 : 1);
-            ctx.DrawRectangle(fill, segPen, new RoundedRect(rect, 6));
+            _segGlows[i] = StepLerp(_segGlows[i], active ? 1.0 : 0.0, 0.16);
+            _segHoverGlows[i] = StepLerp(_segHoverGlows[i], hovered ? 1.0 : 0.0, 0.22);
+            double sgGlow = Math.Max(_segGlows[i], _segHoverGlows[i] * 0.65);
 
+            var rect = new Rect(x1 + 1, yBgm + 4, Math.Max(4, x2 - x1 - 2), BgmTrackH - 8);
+            var segTop = LerpColor(surfaceTint, bgCol, isDark ? 0.85 : 0.62 + 0.26 * sgGlow);
+            var segBot = LerpColor(bgCol, bdCol, isDark ? 0.10 + 0.12 * sgGlow : 0.08 + 0.12 * sgGlow);
+            var segFill = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(segTop, 0),
+                    new GradientStop(segBot, 1),
+                }
+            };
+            var borderColor = LerpColor(bdCol, Color.Parse(isDark ? "#60A5FA" : "#2563EB"), _segHoverGlows[i] * 0.85);
+            var segPen = new Pen(new SolidColorBrush(borderColor, 0.65 + 0.35 * sgGlow), 1.0 + 0.7 * sgGlow);
+            ctx.DrawRectangle(segFill, segPen, new RoundedRect(rect, 7));
+
+            // Progressive "渐起" rising sweep inside the active BGM segment from Start -> Playhead
             if (active && seg.End > seg.Start)
             {
                 double frac = Math.Clamp((PlayheadSeconds - seg.Start) / (seg.End - seg.Start), 0, 1);
-                var barRect = new Rect(rect.X + 1, rect.Bottom - 3, Math.Max(0, (rect.Width - 2) * frac), 2.5);
-                if (barRect.Width > 1)
-                    ctx.DrawRectangle(border, null, new RoundedRect(barRect, 1.5));
+                double sweepW = Math.Max(0, (rect.Width - 2) * frac);
+                if (sweepW > 2)
+                {
+                    var sweepRect = new Rect(rect.X + 1, rect.Y + 1, sweepW, rect.Height - 2);
+                    var sweepGrad = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                        GradientStops =
+                        {
+                            new GradientStop(Color.FromArgb(0, bdCol.R, bdCol.G, bdCol.B), 0),
+                            new GradientStop(Color.FromArgb((byte)(isDark ? 36 : 28), bdCol.R, bdCol.G, bdCol.B), 0.78),
+                            new GradientStop(Color.FromArgb((byte)(isDark ? 72 : 58), bdCol.R, bdCol.G, bdCol.B), 1),
+                        }
+                    };
+                    ctx.DrawRectangle(sweepGrad, null, new RoundedRect(sweepRect, 6));
+
+                    var barRect = new Rect(rect.X + 6, rect.Bottom - 4.5, Math.Max(2, (rect.Width - 12) * frac), 2.5);
+                    var barGrad = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                        GradientStops =
+                        {
+                            new GradientStop(Color.FromArgb(140, bdCol.R, bdCol.G, bdCol.B), 0),
+                            new GradientStop(bdCol, 1),
+                        }
+                    };
+                    ctx.DrawRectangle(barGrad, null, new RoundedRect(barRect, 1.25));
+                }
             }
 
             if (rect.Width > 38)
             {
+                var fg = new SolidColorBrush(fgCol);
                 var moodText = MoodStyle.ShortenMood(seg.Mood, compact: rect.Width < 135);
                 var moodLabel = new FormattedText(moodText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, uiTypeface, 11.5, fg)
                 {
@@ -297,6 +412,33 @@ public sealed class TimelineCanvas : Control
                     ctx.DrawText(sub, new Point(rect.X + 8, rect.Y + 28));
                 }
             }
+        }
+
+        // Smooth horizontal crossfade gradient bridge between adjacent BGM segments (softens hard edges!)
+        for (int i = 0; i < Detail.Timeline.Count - 1; i++)
+        {
+            var leftSeg = Detail.Timeline[i];
+            var rightSeg = Detail.Timeline[i + 1];
+            double bx = TimeToX(rightSeg.Start, trackW);
+            if (bx <= LabelWidth + 4 || bx >= LabelWidth + trackW - 4) continue;
+            double halfSpan = Math.Min(18, Math.Min((bx - TimeToX(leftSeg.Start, trackW)) * 0.35, (TimeToX(rightSeg.End, trackW) - bx) * 0.35));
+            if (halfSpan < 4) continue;
+            var (_, lBd, _) = MoodStyle.GetColors(leftSeg.Mood, isDark);
+            var (_, rBd, _) = MoodStyle.GetColors(rightSeg.Mood, isDark);
+            var bridgeRect = new Rect(bx - halfSpan, yBgm + 5, halfSpan * 2, BgmTrackH - 10);
+            var bridgeGrad = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0, lBd.R, lBd.G, lBd.B), 0),
+                    new GradientStop(Color.FromArgb((byte)(isDark ? 68 : 54), lBd.R, lBd.G, lBd.B), 0.42),
+                    new GradientStop(Color.FromArgb((byte)(isDark ? 68 : 54), rBd.R, rBd.G, rBd.B), 0.58),
+                    new GradientStop(Color.FromArgb(0, rBd.R, rBd.G, rBd.B), 1),
+                }
+            };
+            ctx.DrawRectangle(bridgeGrad, null, bridgeRect);
         }
 
         // 3b. Continuous trapezoidal ducking envelope curve (matches website showcase)
@@ -383,8 +525,6 @@ public sealed class TimelineCanvas : Control
 
         // 5. Scene cut markers — ONLY at actual BGM switch boundaries (clean, zero clutter)
         var cutColor = Color.Parse(isDark ? "#F87171" : "#DC2626");
-        var cutPen = new Pen(new SolidColorBrush(Color.Parse(isDark ? "#B91C1C" : "#F87171")), 1.4, DashStyle.Dash);
-        var cutGlowPen = new Pen(new SolidColorBrush(cutColor, 0.35), 5);
         var cutFg = new SolidColorBrush(cutColor);
         var cutTagBg = new SolidColorBrush(Color.Parse(isDark ? "#17191E" : "#F9FAFB"), 0.92);
         var cutTimes = new List<double>();
@@ -396,12 +536,14 @@ public sealed class TimelineCanvas : Control
         {
             double cx = TimeToX(ctSec, trackW);
             if (cx < LabelWidth || cx > LabelWidth + trackW) continue;
-            bool hit = Math.Abs(PlayheadSeconds - ctSec) <= 0.65;
-            if (hit)
+            double dist = (PlayheadSeconds - ctSec) / 0.55;
+            double hitGlow = Math.Exp(-(dist * dist));
+            if (hitGlow > 0.03)
             {
-                ctx.DrawLine(cutGlowPen, new Point(cx, yDial - 12), new Point(cx, yDuck + DuckTrackH));
+                ctx.DrawLine(new Pen(new SolidColorBrush(cutColor, 0.42 * hitGlow), 3 + 4 * hitGlow),
+                    new Point(cx, yDial - 12), new Point(cx, yDuck + DuckTrackH));
             }
-            ctx.DrawLine(hit ? new Pen(cutFg, 1.8, DashStyle.Dash) : cutPen,
+            ctx.DrawLine(new Pen(new SolidColorBrush(LerpColor(Color.Parse(isDark ? "#B91C1C" : "#F87171"), cutColor, hitGlow)), 1.4 + 0.5 * hitGlow, DashStyle.Dash),
                 new Point(cx, yDial - 12), new Point(cx, yDuck + DuckTrackH));
 
             var tagFt = new FormattedText("换场", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, monoTypeface, 9.5, cutFg);
@@ -411,6 +553,11 @@ public sealed class TimelineCanvas : Control
                 ctx.DrawRectangle(cutTagBg, null, new RoundedRect(tagRect, 3));
                 ctx.DrawText(tagFt, new Point(cx + 6, yDial - 13));
             }
+        }
+
+        if (!_animDirty && _animTimer.IsEnabled)
+        {
+            _animTimer.Stop();
         }
 
         // 6. Precision glowing 2px playhead with crisp inverted triangle handle
@@ -475,6 +622,24 @@ public sealed class TimelineCanvas : Control
                 merged.Add(raw[i]);
         }
         return merged;
+    }
+
+    private double StepLerp(double current, double target, double factor)
+    {
+        double next = current + (target - current) * factor;
+        if (Math.Abs(next - target) < 0.008) return target;
+        _animDirty = true;
+        return next;
+    }
+
+    private static Color LerpColor(Color a, Color b, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return Color.FromArgb(
+            (byte)(a.A + (b.A - a.A) * t),
+            (byte)(a.R + (b.R - a.R) * t),
+            (byte)(a.G + (b.G - a.G) * t),
+            (byte)(a.B + (b.B - a.B) * t));
     }
 
     private static string FormatSec(double sec)
