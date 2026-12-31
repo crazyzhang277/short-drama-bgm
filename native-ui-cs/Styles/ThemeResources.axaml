@@ -87,6 +87,13 @@
       <SolidColorBrush x:Key="NavActiveBg" Color="{StaticResource NavActiveBgColor}" />
       <SolidColorBrush x:Key="NavHoverBg" Color="{StaticResource NavHoverBgColor}" />
 
+      <!-- Frosted glass floating surfaces (Light mode frosted glass) -->
+      <LinearGradientBrush x:Key="GlassSurfaceBg" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#EAFFFFFF" Offset="0" />
+        <GradientStop Color="#CCF3F6FB" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="GlassBorderBrush" Color="#240F172A" />
+
       <!-- Mood palette (Braun Mica Neutral — matches web showcase) -->
       <SolidColorBrush x:Key="MoodAmberBg" Color="#FEF3C7" />
       <SolidColorBrush x:Key="MoodAmberBd" Color="#F59E0B" />
@@ -184,6 +191,13 @@
 
       <SolidColorBrush x:Key="MonitorBg" Color="{StaticResource MonitorBgColor}" />
       <SolidColorBrush x:Key="NavActiveBg" Color="{StaticResource NavActiveBgColor}" />
+
+      <!-- Frosted glass floating surfaces (Dark mode smoked glass) -->
+      <LinearGradientBrush x:Key="GlassSurfaceBg" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#DE2B303B" Offset="0" />
+        <GradientStop Color="#C91D212A" Offset="1" />
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="GlassBorderBrush" Color="#33FFFFFF" />
 
       <!-- Mood palette (Dark Graphite — matches web showcase) -->
       <SolidColorBrush x:Key="MoodAmberBg" Color="#3A2A10" />

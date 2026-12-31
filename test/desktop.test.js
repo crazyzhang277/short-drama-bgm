@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { findCachedTranscript } = require('../src/mvp');
 const { checkMusicLibrary, clearCache, diagnostics, episodeDetail, exportWebAiPrompt, getCacheInfo, getInfo, inspectBatch, resolveImport, startBatch, stopBatch } = require('../desktop/backend/batch-service');
 
 test('desktop batch service reads queue and links timeline/transcript artifacts', async () => {
@@ -417,4 +418,50 @@ test('custom outputVideoPattern and manual bgmVolumeDb validate safely and keep 
     startBatch({ videos, music, output, transcribe: false, bgmVolumeDb: 10 }, () => {}),
     /-24 到 \+6 dB/,
   );
+});
+
+test('findCachedTranscript reuses matching Step 1 cache and rejects stale or empty entries', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bgm-tr-cache-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const video = path.join(root, '27.mp4');
+  const output = path.join(root, 'out');
+  const cacheDir = path.join(output, '.bgm-cache');
+  await fs.mkdir(cacheDir, { recursive: true });
+  await fs.writeFile(video, 'video-bytes-v1');
+  const stat = await fs.stat(video);
+  const fp = `${path.resolve(video).toLowerCase()}|${stat.size}|${stat.mtimeMs}`;
+  const cacheFile = path.join(cacheDir, '27_transcript.json');
+
+  // Matching fingerprint + non-empty segments -> reused
+  await fs.writeFile(cacheFile, JSON.stringify({
+    source: 'sidecar',
+    language: 'en',
+    videoFingerprint: fp,
+    segments: [{ start: 0.5, end: 2.0, text: 'Hello world' }],
+  }), 'utf8');
+  const hit = await findCachedTranscript(output, video, stat, 10, 'auto');
+  assert.ok(hit);
+  assert.equal(hit.segments.length, 1);
+  assert.equal(hit.segments[0].text, 'Hello world');
+
+  // Explicit incompatible language -> rejected
+  assert.equal(await findCachedTranscript(output, video, stat, 10, 'zh'), null);
+
+  // Stale fingerprint -> rejected
+  await fs.writeFile(cacheFile, JSON.stringify({
+    source: 'sidecar',
+    language: 'en',
+    videoFingerprint: `${fp}-stale`,
+    segments: [{ start: 0.5, end: 2.0, text: 'Old drama' }],
+  }), 'utf8');
+  assert.equal(await findCachedTranscript(output, video, stat, 10, 'auto'), null);
+
+  // Empty segments -> rejected
+  await fs.writeFile(cacheFile, JSON.stringify({
+    source: 'sidecar',
+    language: 'en',
+    videoFingerprint: fp,
+    segments: [],
+  }), 'utf8');
+  assert.equal(await findCachedTranscript(output, video, stat, 10, 'auto'), null);
 });

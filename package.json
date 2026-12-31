@@ -1,6 +1,6 @@
 {
   "name": "short-drama-bgm-mvp",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "private": true,
   "description": "Local offline short-drama auto-BGM workstation built with C# .NET 9 + Avalonia UI 11 and Node.js media orchestration.",
   "main": "desktop/backend/rpc-bridge.js",

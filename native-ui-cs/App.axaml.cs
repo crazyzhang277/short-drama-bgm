@@ -28,7 +28,7 @@ public partial class App : Application
 
             var rpc = new RpcClient();
             var media = new MediaService();
-            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.5";
+            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.6";
             var updater = new UpdateService(version);
 
             var vm = new MainViewModel(rpc, configStore, config, media, updater, () =>
@@ -48,9 +48,22 @@ public partial class App : Application
 
             var args = desktop.Args ?? [];
             string? captureDir = null;
-            for (int i = 0; i < args.Length - 1; i++)
+            var previewUpdateBanner = false;
+            for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] == "--capture-dir") captureDir = args[i + 1];
+                if (args[i] == "--capture-dir" && i + 1 < args.Length) captureDir = args[i + 1];
+                else if (args[i] == "--preview-update-banner") previewUpdateBanner = true;
+            }
+
+            if (previewUpdateBanner)
+            {
+                window.Opened += (_, _) =>
+                {
+                    window.Topmost = true;
+                    window.Activate();
+                    window.Topmost = false;
+                    window.PreviewUpdateBanner("0.5.6");
+                };
             }
 
             _ = vm.InitializeAsync().ContinueWith(_ =>

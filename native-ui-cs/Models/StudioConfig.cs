@@ -47,7 +47,7 @@ public sealed class StudioConfig
 public sealed class UpdateState
 {
     public string Status { get; set; } = "idle"; // idle, checking, available, not-available, downloading, downloaded, installing, error
-    public string CurrentVersion { get; set; } = "0.5.5";
+    public string CurrentVersion { get; set; } = "0.5.6";
     public string LatestVersion { get; set; } = "";
     public string DownloadUrl { get; set; } = "";
     public string ExpectedSha512 { get; set; } = "";

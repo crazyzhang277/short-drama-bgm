@@ -148,21 +148,91 @@
       <views:SettingsView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=4}" />
       <views:AboutView IsVisible="{Binding ActiveTab, Converter={x:Static conv:UiConverters.IntEquals}, ConverterParameter=5}" />
 
-      <!-- Floating minimalist Toast pill -->
-      <Border HorizontalAlignment="Center"
+      <!-- Floating Frosted-Glass Toast pill (animated spring pop-up & slide-out) -->
+      <Border x:Name="ToastPill"
+              HorizontalAlignment="Center"
               VerticalAlignment="Bottom"
               Margin="0,0,0,22"
-              Padding="16,9"
+              Padding="14,9"
               CornerRadius="999"
-              Background="{DynamicResource ActionPrimaryBg}"
-              BoxShadow="0 8 24 0 #28000000"
-              IsVisible="{Binding ToastVisible}"
+              Background="{DynamicResource GlassSurfaceBg}"
+              BorderBrush="{DynamicResource GlassBorderBrush}"
+              BorderThickness="1"
+              BoxShadow="0 10 28 0 #22000000, 0 2 8 0 #10000000"
+              RenderTransformOrigin="50%,50%"
+              IsVisible="False"
               IsHitTestVisible="False">
-        <TextBlock Text="{Binding ToastMessage}"
-                   Foreground="{DynamicResource ActionPrimaryFg}"
-                   FontSize="12.5"
-                   FontWeight="Medium" />
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Ellipse x:Name="ToastDot" Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+          <TextBlock x:Name="ToastLabel"
+                     Text="{Binding ToastMessage}"
+                     Foreground="{DynamicResource TextPrimary}"
+                     FontSize="12.5"
+                     FontWeight="Medium"
+                     VerticalAlignment="Center" />
+        </StackPanel>
       </Border>
     </Grid>
+
+    <!-- Apple-style Top Slide-Down Frosted-Glass Update Notification Banner (4s left-draining countdown) -->
+    <Panel x:Name="UpdateBannerHost"
+           Grid.Column="0"
+           Grid.ColumnSpan="2"
+           HorizontalAlignment="Center"
+           VerticalAlignment="Top"
+           ClipToBounds="True"
+           ZIndex="99"
+           IsVisible="False">
+      <Border x:Name="UpdateBannerCard"
+              Margin="24,12,24,28"
+              MinWidth="320"
+              MaxWidth="420"
+              CornerRadius="14"
+              Background="{DynamicResource GlassSurfaceBg}"
+              BorderBrush="{DynamicResource GlassBorderBrush}"
+              BorderThickness="1"
+              BoxShadow="0 12 32 0 #26000000, 0 2 8 0 #10000000"
+              RenderTransformOrigin="50%,0%"
+              ClipToBounds="True"
+              Cursor="Hand"
+              PointerPressed="OnUpdateBannerPressed">
+        <Grid>
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" Margin="14,11,14,14">
+            <Border Grid.Column="0" Width="30" Height="30" CornerRadius="9"
+                    Background="{DynamicResource AccentSoft}" VerticalAlignment="Center">
+              <Path Width="15" Height="15" Stretch="Uniform" Fill="Transparent"
+                    Stroke="{DynamicResource AccentBrush}" StrokeThickness="2"
+                    StrokeLineCap="Round" StrokeJoin="Round"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Data="M 12,19 L 12,5 M 6,11 L 12,5 L 18,11" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+              <TextBlock x:Name="UpdateBannerTitle"
+                         Text="发现新版本"
+                         FontSize="12.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextPrimary}" />
+              <TextBlock Text="点击前往更新，体验最新改进"
+                         FontSize="11.5"
+                         Foreground="{DynamicResource TextSecondary}" />
+            </StackPanel>
+            <Border Grid.Column="2" Classes="status-pill tone-accent" VerticalAlignment="Center">
+              <TextBlock Text="去更新" />
+            </Border>
+          </Grid>
+
+          <!-- Full bottom progress bar that drains right-to-left over 4s -->
+          <Grid VerticalAlignment="Bottom" Height="3" Background="{DynamicResource BorderSubtle}">
+            <Border x:Name="UpdateCountdownBar"
+                    Background="{DynamicResource AccentBrush}"
+                    HorizontalAlignment="Stretch"
+                    RenderTransformOrigin="0%,50%">
+              <Border.RenderTransform>
+                <ScaleTransform ScaleX="1" ScaleY="1" />
+              </Border.RenderTransform>
+            </Border>
+          </Grid>
+        </Grid>
+      </Border>
+    </Panel>
   </Grid>
 </Window>

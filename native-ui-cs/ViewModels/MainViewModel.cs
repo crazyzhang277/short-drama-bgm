@@ -41,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation (0..5)
     [ObservableProperty] private int _activeTab;
     [ObservableProperty] private string _activePreset = "drama";
-    [ObservableProperty] private string _appVersion = "0.5.5";
+    [ObservableProperty] private string _appVersion = "0.5.6";
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private bool _isBackendReady;
     [ObservableProperty] private bool _isBatchRunning;
@@ -126,18 +126,60 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _audioMeterText = "音乐 0 dB";
     [ObservableProperty] private string _currentMoodTag = "";
     private int _lastActiveSegIndex = -1;
+    private string _notifiedUpdateVersion = "";
     public event Action? SceneCutCrossed;
+    public event Action<string>? UpdateAvailableBanner;
+    public event Action<string, bool>? ToastTriggered;
 
     // Web AI view
     [ObservableProperty] private string _webAiPrompt = "";
     [ObservableProperty] private string _webAiRawJson = "";
     [ObservableProperty] private int _webAiSavedCount;
     [ObservableProperty] private string _webAiStatus = "";
-    [ObservableProperty] private string _webAiPlanFeedback = "粘贴或编辑 JSON 后自动校验同步";
+    [ObservableProperty] private string _webAiPlanFeedback = "";
     [ObservableProperty] private bool _webAiJsonHasError;
     [ObservableProperty] private bool _webAiIncludeScenes;
     [ObservableProperty] private bool _isExportingWebAi;
     [ObservableProperty] private double _webAiProgressPercent;
+    [ObservableProperty] private bool _isWebAiBatchDone;
+    [ObservableProperty] private bool _showWebAiQueueDrawer;
+    private bool _webAiBatchInFlight;
+    public string WebAiQueueButtonText => ShowWebAiQueueDrawer ? "收起队列 ▴" : "查看队列 ▾";
+
+    public bool WebAiHasPrompt => !string.IsNullOrWhiteSpace(WebAiPrompt);
+    public bool WebAiStep1Done => WebAiHasPrompt && !IsExportingWebAi;
+    public bool WebAiStep1Active => !WebAiStep1Done || IsExportingWebAi;
+    public bool WebAiStep2Done => WebAiSavedCount > 0 && !WebAiJsonHasError;
+    public bool WebAiStep2Active => WebAiStep1Done && !WebAiStep2Done;
+    public bool WebAiStep3Ready => WebAiStep2Done && !IsExportingWebAi && !IsBatchRunning;
+    public bool WebAiStep3Highlight => WebAiStep3Ready || IsBatchRunning;
+    public bool WebAiStep3BadgeIsDone => IsWebAiBatchDone && !IsBatchRunning;
+    public bool WebAiIdleProgressVisible => !IsExportingWebAi && !IsBatchRunning;
+    public bool WebAiShowLiveBatchStrip => IsBatchRunning && !IsExportingWebAi;
+    public double WebAiStep3ProgressPercent => IsBatchRunning ? BatchProgressPercent : (IsWebAiBatchDone ? 100.0 : 0.0);
+    public bool CanSaveWebAiJson => !IsExportingWebAi && !string.IsNullOrWhiteSpace(WebAiRawJson);
+    public bool CanCopyWebAiPrompt => WebAiHasPrompt && !IsExportingWebAi;
+    public bool CanResetWebAi => !IsExportingWebAi && !IsBatchRunning && (WebAiHasPrompt || WebAiSavedCount > 0 || !string.IsNullOrWhiteSpace(WebAiRawJson));
+    public bool WebAiShowStep1Primary => !WebAiHasPrompt;
+    public bool WebAiShowStep2Meta => !WebAiStep2Done && !WebAiJsonHasError;
+    public string WebAiStep1BadgeText => WebAiStep1Done ? "✓" : "1";
+    public string WebAiStep2BadgeText => WebAiStep2Done ? "✓" : "2";
+    public string WebAiStep3BadgeText => WebAiStep3BadgeIsDone ? "✓" : "3";
+    public string WebAiStep1ButtonText => WebAiHasPrompt ? "重新提取" : "提取剧情包";
+    public string WebAiStep2ButtonText => WebAiStep2Done ? $"已保存 {WebAiSavedCount} 集" : "校验并保存";
+    public string WebAiStep3ButtonText => "按 AI 方案配乐";
+    public string WebAiStep1SubText => IsExportingWebAi ? "提取中…" : (WebAiStep1Done ? "已复制" : "未提取");
+    public string WebAiStep2SubText => WebAiJsonHasError
+        ? "格式有误"
+        : (WebAiStep2Done
+            ? $"已载入 {WebAiSavedCount} 集"
+            : (string.IsNullOrWhiteSpace(WebAiRawJson) ? "待粘贴" : "待校验"));
+    public string WebAiStep3SubText => IsBatchRunning
+        ? (string.IsNullOrWhiteSpace(ProgressMeta) ? "配乐中…" : ProgressMeta.Trim())
+        : (IsWebAiBatchDone
+            ? "已完成"
+            : (WebAiStep3Ready ? $"就绪 · {WebAiSavedCount} 集" : "待第 2 步解锁"));
+    public double WebAiFlowProgressPercent => WebAiStep3Ready || IsBatchRunning || IsWebAiBatchDone ? 100.0 : (WebAiStep2Done ? 80.0 : (WebAiStep1Done ? 50.0 : 0.0));
 
     // Diagnostics & Updates
     [ObservableProperty] private string _diagnosticsJson = "";
@@ -262,13 +304,14 @@ public sealed partial class MainViewModel : ObservableObject
             var info = await _rpc.CallAsync<AppInfoResult>("app:info");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.5" : info.Version;
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.6" : info.Version;
                 if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
                     OutputPath = info.Defaults.Output;
                 IsBackendReady = true;
             });
 
             await Task.WhenAll(RefreshModelsAsync(), InspectBatchAsync(), RefreshWebAiPlansAsync(), RefreshCacheInfoAsync());
+            _ = _updater.CheckAsync(silent: true);
         }
         catch (Exception ex)
         {
@@ -585,7 +628,11 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnCompletedCountChanged(int value) => OnPropertyChanged(nameof(QueueCountText));
     partial void OnPendingCountChanged(int value) => OnPropertyChanged(nameof(HasUnfinished));
     partial void OnFailedCountChanged(int value) => OnPropertyChanged(nameof(HasUnfinished));
-    partial void OnIsBatchRunningChanged(bool value) => OnPropertyChanged(nameof(ShowValidationWarning));
+    partial void OnIsBatchRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowValidationWarning));
+        NotifyWebAiStepStateChanged();
+    }
 
     partial void OnIsDarkThemeChanged(bool value)
     {
@@ -804,14 +851,18 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
+            _webAiBatchInFlight = runMode == "web-ai";
+            IsWebAiBatchDone = false;
+            BatchProgressPercent = 0;
+            ProgressMeta = "";
             IsBatchRunning = true;
             Logs.Clear();
             ProgressHeadline = "启动中…";
-            if (runMode == "web-ai") ActiveTab = 0;
             await _rpc.CallRawAsync("batch:start", payload);
         }
         catch (Exception ex)
         {
+            _webAiBatchInFlight = false;
             IsBatchRunning = false;
             ShowToast(ex.Message, true);
         }
@@ -1006,12 +1057,73 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    partial void OnBatchProgressPercentChanged(double value) => OnPropertyChanged(nameof(WebAiStep3ProgressPercent));
+    partial void OnProgressMetaChanged(string value) => OnPropertyChanged(nameof(WebAiStep3SubText));
+    partial void OnIsWebAiBatchDoneChanged(bool value) => NotifyWebAiStepStateChanged();
+    partial void OnShowWebAiQueueDrawerChanged(bool value) => OnPropertyChanged(nameof(WebAiQueueButtonText));
+
+    private void NotifyWebAiStepStateChanged()
+    {
+        OnPropertyChanged(nameof(WebAiHasPrompt));
+        OnPropertyChanged(nameof(WebAiStep1Done));
+        OnPropertyChanged(nameof(WebAiStep1Active));
+        OnPropertyChanged(nameof(WebAiStep2Done));
+        OnPropertyChanged(nameof(WebAiStep2Active));
+        OnPropertyChanged(nameof(WebAiStep3Ready));
+        OnPropertyChanged(nameof(WebAiStep3Highlight));
+        OnPropertyChanged(nameof(WebAiStep3BadgeIsDone));
+        OnPropertyChanged(nameof(WebAiIdleProgressVisible));
+        OnPropertyChanged(nameof(WebAiShowLiveBatchStrip));
+        OnPropertyChanged(nameof(WebAiStep3ProgressPercent));
+        OnPropertyChanged(nameof(CanSaveWebAiJson));
+        OnPropertyChanged(nameof(CanCopyWebAiPrompt));
+        OnPropertyChanged(nameof(CanResetWebAi));
+        OnPropertyChanged(nameof(WebAiShowStep1Primary));
+        OnPropertyChanged(nameof(WebAiShowStep2Meta));
+        OnPropertyChanged(nameof(WebAiStep1BadgeText));
+        OnPropertyChanged(nameof(WebAiStep2BadgeText));
+        OnPropertyChanged(nameof(WebAiStep3BadgeText));
+        OnPropertyChanged(nameof(WebAiStep1ButtonText));
+        OnPropertyChanged(nameof(WebAiStep2ButtonText));
+        OnPropertyChanged(nameof(WebAiStep3ButtonText));
+        OnPropertyChanged(nameof(WebAiStep1SubText));
+        OnPropertyChanged(nameof(WebAiStep2SubText));
+        OnPropertyChanged(nameof(WebAiStep3SubText));
+        OnPropertyChanged(nameof(WebAiFlowProgressPercent));
+    }
+
+    partial void OnWebAiPromptChanged(string value) => NotifyWebAiStepStateChanged();
+    partial void OnWebAiSavedCountChanged(int value) => NotifyWebAiStepStateChanged();
+    partial void OnWebAiJsonHasErrorChanged(bool value) => NotifyWebAiStepStateChanged();
+    partial void OnIsExportingWebAiChanged(bool value) => NotifyWebAiStepStateChanged();
+
     // Web AI commands
+    [RelayCommand]
+    private void ToggleWebAiQueueDrawer() => ShowWebAiQueueDrawer = !ShowWebAiQueueDrawer;
+
     [RelayCommand]
     private Task ExportWebAiPromptAsync() => RunWebAiExportInternalAsync(transcribeMissing: false);
 
     [RelayCommand]
     private Task ExtractDialogueAndExportAsync() => RunWebAiExportInternalAsync(transcribeMissing: true);
+
+    [RelayCommand]
+    private async Task CopyWebAiPromptAsync()
+    {
+        if (CopyClipboardAsync is null || string.IsNullOrWhiteSpace(WebAiPrompt)) return;
+        await CopyClipboardAsync(WebAiPrompt);
+        ShowToast("已复制到剪贴板");
+    }
+
+    [RelayCommand]
+    private async Task ResetWebAiFlowAsync()
+    {
+        WebAiPrompt = "";
+        WebAiStatus = "";
+        IsWebAiBatchDone = false;
+        _webAiBatchInFlight = false;
+        await ClearWebAiPlansAsync();
+    }
 
     [RelayCommand]
     private async Task StopWebAiExportAsync()
@@ -1025,6 +1137,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!IsBackendReady || IsExportingWebAi) return;
         IsExportingWebAi = true;
         WebAiProgressPercent = 2;
+        if (transcribeMissing) WebAiPrompt = "";
         try
         {
             var cfg = SyncToConfig();
@@ -1037,6 +1150,7 @@ public sealed partial class MainViewModel : ObservableObject
                 music = cfg.Music,
                 output = cfg.Output,
                 transcripts = cfg.Transcripts,
+                language = cfg.Language,
                 detectScenesIfMissing = WebAiIncludeScenes,
                 transcribeMissing,
             });
@@ -1045,8 +1159,8 @@ public sealed partial class MainViewModel : ObservableObject
             if (CopyClipboardAsync is not null && !string.IsNullOrWhiteSpace(res.Prompt))
                 await CopyClipboardAsync(res.Prompt);
             WebAiStatus = res.MissingTranscripts.Count > 0
-                ? $"已复制 {res.EpisodeCount} 集（{res.MissingTranscripts.Count} 集尚无台词，点「提取台词」可离线识别）"
-                : $"已复制 {res.EpisodeCount} 集完整台词剧情包";
+                ? $"已复制 {res.EpisodeCount} 集（{res.MissingTranscripts.Count} 集无台词）"
+                : $"已复制 {res.EpisodeCount} 集";
             ShowToast("已复制到剪贴板");
             if (transcribeMissing) await InspectBatchAsync();
         }
@@ -1064,6 +1178,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnWebAiRawJsonChanged(string value)
     {
+        NotifyWebAiStepStateChanged();
         if (!IsBackendReady || _suppressWebAiDebounce) return;
         _webAiDebounceCts?.Cancel();
         _webAiDebounceCts?.Dispose();
@@ -1084,7 +1199,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     WebAiSavedCount = 0;
                     WebAiJsonHasError = false;
-                    WebAiPlanFeedback = "方案已清空，可粘贴新的 JSON";
+                    WebAiPlanFeedback = "";
                 });
                 return;
             }
@@ -1149,7 +1264,7 @@ public sealed partial class MainViewModel : ObservableObject
             WebAiRawJson = "";
             WebAiSavedCount = 0;
             WebAiJsonHasError = false;
-            WebAiPlanFeedback = "方案已清空";
+            WebAiPlanFeedback = "";
             ShowToast("已清空网页 AI 方案");
         }
         catch (Exception ex)
@@ -1178,8 +1293,8 @@ public sealed partial class MainViewModel : ObservableObject
                     _suppressWebAiDebounce = false;
                 }
                 WebAiPlanFeedback = res.Count > 0
-                    ? $"已载入上次保存的 {res.Count} 集方案（可直接编辑或点右上角清空）"
-                    : "粘贴或编辑 JSON 后自动校验同步";
+                    ? $"已载入上次保存的 {res.Count} 集方案"
+                    : "";
             });
         }
         catch { }
@@ -1317,6 +1432,18 @@ public sealed partial class MainViewModel : ObservableObject
                     var done = payload.TryGetProperty("completed", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0;
                     var total = payload.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number ? tot.GetInt32() : 0;
                     var ep = payload.TryGetProperty("episode", out var epProp) ? epProp.GetString() ?? "" : "";
+                    if (phase == "warn")
+                    {
+                        var errText = payload.TryGetProperty("message", out var mp) ? mp.GetString() ?? "台词识别失败" : "台词识别失败";
+                        Logs.Insert(0, new LogEntry
+                        {
+                            At = DateTime.Now.ToString("HH:mm:ss"),
+                            Level = "warn",
+                            Message = string.IsNullOrEmpty(ep) ? errText : $"第 {ep} 集：{errText}"
+                        });
+                        while (Logs.Count > 120) Logs.RemoveAt(Logs.Count - 1);
+                        return;
+                    }
                     var prefix = phase == "transcribe" ? "识别台词" : phase == "scene" ? "分析转场" : "汇总中";
                     WebAiProgressPercent = total > 0 ? Math.Clamp(Math.Round(done * 100.0 / total, 1), 2, 100) : 5;
                     WebAiStatus = total > 0 ? $"{prefix} {done} / {total} 集{(string.IsNullOrEmpty(ep) ? "" : $"（第 {ep} 集）")}" : $"{prefix}…";
@@ -1352,7 +1479,10 @@ public sealed partial class MainViewModel : ObservableObject
                     var run = runEl.Deserialize<RunSnapshot>(JsonOpts);
                     if (run is not null)
                     {
-                        var pct = run.Total > 0 ? Math.Round(run.Settled * 100.0 / run.Total, 1) : 0;
+                        var sub = run.Settled < run.Total ? StageSubProgress(run.CurrentStage) : 0.0;
+                        var pct = run.Total > 0
+                            ? Math.Clamp(Math.Round((run.Settled + sub) * 100.0 / run.Total, 1), 0, 100)
+                            : 0;
                         BatchProgressPercent = pct;
                         var stage = StageLabel(run.CurrentStage);
                         ProgressHeadline = string.IsNullOrWhiteSpace(run.CurrentEpisode)
@@ -1367,8 +1497,15 @@ public sealed partial class MainViewModel : ObservableObject
 
                 if (type is "finished" or "stopped" or "error")
                 {
+                    var wasWebAi = _webAiBatchInFlight;
+                    _webAiBatchInFlight = false;
                     IsBatchRunning = false;
-                    if (type == "finished") ShowToast("批次已完成");
+                    if (type == "finished")
+                    {
+                        if (TotalCount > 0) BatchProgressPercent = 100;
+                        if (wasWebAi) IsWebAiBatchDone = true;
+                        ShowToast("批次已完成");
+                    }
                     else if (type == "stopped") ShowToast("已停止");
                     else if (type == "error") ShowToast("运行异常，请看日志", true);
                     _ = InspectBatchAsync();
@@ -1414,6 +1551,14 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateProgressText = s.Status == "downloading"
                 ? $"{FmtMb(s.Transferred)} / {FmtMb(s.SizeBytes)} · {FmtMb((long)s.SpeedBytesPerSec)}/s"
                 : s.Status == "downloaded" ? "校验通过，点击即可平滑升级" : "";
+
+            if (s.Status == "available"
+                && !string.IsNullOrWhiteSpace(s.LatestVersion)
+                && !string.Equals(_notifiedUpdateVersion, s.LatestVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                _notifiedUpdateVersion = s.LatestVersion;
+                UpdateAvailableBanner?.Invoke(s.LatestVersion);
+            }
         });
     }
 
@@ -1430,15 +1575,27 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void ShowToast(string message, bool isError = false)
     {
-        Dispatcher.UIThread.Post(async () =>
+        Dispatcher.UIThread.Post(() =>
         {
             ToastMessage = message;
             ToastIsError = isError;
             ToastVisible = true;
-            await Task.Delay(3200);
-            if (ToastMessage == message) ToastVisible = false;
+            ToastTriggered?.Invoke(message, isError);
         });
     }
+
+    private static double StageSubProgress(string? stage) => stage switch
+    {
+        "probing" => 0.08,
+        "transcribing" => 0.28,
+        "detecting-scenes" or "analyzing" => 0.50,
+        "planning" or "selecting" => 0.65,
+        "rendering-audio" => 0.78,
+        "rendering-video" or "rendering" => 0.90,
+        "saving" => 0.96,
+        "completed" => 1.0,
+        _ => 0.0,
+    };
 
     private static string StageLabel(string? stage) => stage switch
     {

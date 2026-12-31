@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
@@ -20,6 +21,9 @@ namespace BgmStudio.Views;
 
 public partial class MainWindow : Window
 {
+    private CancellationTokenSource? _updateBannerCts;
+    private CancellationTokenSource? _toastCts;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -33,6 +37,8 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm) return;
 
         vm.PropertyChanged += OnViewModelPropertyChanged;
+        vm.UpdateAvailableBanner += OnUpdateAvailableBanner;
+        vm.ToastTriggered += OnToastTriggered;
 
         vm.PickDirectoryAsync = async title =>
         {
@@ -63,6 +69,233 @@ public partial class MainWindow : Window
             if (Clipboard is not null)
                 await Clipboard.SetTextAsync(text);
         };
+    }
+
+    private void OnToastTriggered(string message, bool isError)
+    {
+        _ = ShowToastAnimatedAsync(message, isError);
+    }
+
+    private async Task ShowToastAnimatedAsync(string message, bool isError)
+    {
+        if (ToastPill is null || ToastLabel is null || ToastDot is null) return;
+
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _toastCts = cts;
+        var ct = cts.Token;
+
+        ToastLabel.Text = message;
+        var dotKey = isError ? "DangerBrush" : "AccentBrush";
+        if (this.TryFindResource(dotKey, ActualThemeVariant, out var brushObj) && brushObj is IBrush dotBrush)
+            ToastDot.Fill = dotBrush;
+
+        ToastPill.RenderTransform = new TranslateTransform(0, 26);
+        ToastPill.Opacity = 0;
+        ToastPill.IsVisible = true;
+
+        var popIn = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(320),
+            Easing = new BackEaseOut(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame
+                {
+                    Cue = new Cue(0),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, 26.0),
+                        new Setter(OpacityProperty, 0.0)
+                    }
+                },
+                new KeyFrame
+                {
+                    Cue = new Cue(1),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, 0.0),
+                        new Setter(OpacityProperty, 1.0)
+                    }
+                }
+            }
+        };
+
+        var popOut = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(220),
+            Easing = new CubicEaseIn(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame
+                {
+                    Cue = new Cue(0),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, 0.0),
+                        new Setter(OpacityProperty, 1.0)
+                    }
+                },
+                new KeyFrame
+                {
+                    Cue = new Cue(1),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, 16.0),
+                        new Setter(OpacityProperty, 0.0)
+                    }
+                }
+            }
+        };
+
+        try
+        {
+            await popIn.RunAsync(ToastPill, ct);
+            await Task.Delay(2600, ct);
+            await popOut.RunAsync(ToastPill, ct);
+            if (!ct.IsCancellationRequested)
+            {
+                ToastPill.IsVisible = false;
+                if (DataContext is MainViewModel vm) vm.ToastVisible = false;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Toast anim error: {ex.Message}"); }
+    }
+
+    public void PreviewUpdateBanner(string version)
+    {
+        _ = ShowUpdateBannerAfterDelayAsync(version);
+    }
+
+    private async Task ShowUpdateBannerAfterDelayAsync(string version)
+    {
+        await Task.Delay(700);
+        await ShowUpdateBannerAsync(version);
+    }
+
+    private void OnUpdateAvailableBanner(string version)
+    {
+        _ = ShowUpdateBannerAsync(version);
+    }
+
+    private void OnUpdateBannerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.ActiveTab = 5;
+        _ = DismissUpdateBannerAsync();
+    }
+
+    private async Task ShowUpdateBannerAsync(string version)
+    {
+        if (UpdateBannerHost is null || UpdateBannerCard is null || UpdateCountdownBar is null || UpdateBannerTitle is null)
+            return;
+
+        _updateBannerCts?.Cancel();
+        _updateBannerCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _updateBannerCts = cts;
+        var ct = cts.Token;
+
+        UpdateBannerTitle.Text = $"发现新版本 v{version}";
+        UpdateBannerCard.RenderTransform = new TranslateTransform(0, -96);
+        UpdateBannerCard.Opacity = 0;
+        UpdateCountdownBar.RenderTransform = new ScaleTransform(1, 1);
+        UpdateBannerHost.IsVisible = true;
+
+        var slideIn = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(420),
+            Easing = new BackEaseOut(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame
+                {
+                    Cue = new Cue(0),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, -96.0),
+                        new Setter(OpacityProperty, 0.0)
+                    }
+                },
+                new KeyFrame
+                {
+                    Cue = new Cue(1),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, 0.0),
+                        new Setter(OpacityProperty, 1.0)
+                    }
+                }
+            }
+        };
+
+        var drainBar = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(4000),
+            Easing = new LinearEasing(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(ScaleTransform.ScaleXProperty, 1.0) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(ScaleTransform.ScaleXProperty, 0.0) } }
+            }
+        };
+
+        try
+        {
+            await slideIn.RunAsync(UpdateBannerCard, ct);
+            if (ct.IsCancellationRequested) return;
+            await drainBar.RunAsync(UpdateCountdownBar, ct);
+            if (ct.IsCancellationRequested) return;
+            await RetractUpdateBannerAsync(ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Update banner anim error: {ex.Message}"); }
+    }
+
+    private async Task DismissUpdateBannerAsync()
+    {
+        _updateBannerCts?.Cancel();
+        try { await RetractUpdateBannerAsync(CancellationToken.None); } catch { }
+    }
+
+    private async Task RetractUpdateBannerAsync(CancellationToken ct)
+    {
+        if (UpdateBannerHost is null || UpdateBannerCard is null || !UpdateBannerHost.IsVisible) return;
+        var slideOut = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(320),
+            Easing = new CubicEaseIn(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame
+                {
+                    Cue = new Cue(0),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, 0.0),
+                        new Setter(OpacityProperty, 1.0)
+                    }
+                },
+                new KeyFrame
+                {
+                    Cue = new Cue(1),
+                    Setters =
+                    {
+                        new Setter(TranslateTransform.YProperty, -96.0),
+                        new Setter(OpacityProperty, 0.0)
+                    }
+                }
+            }
+        };
+        await slideOut.RunAsync(UpdateBannerCard, ct);
+        if (!ct.IsCancellationRequested)
+            UpdateBannerHost.IsVisible = false;
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -217,6 +450,7 @@ public partial class MainWindow : Window
             ("06-about-light.png", 5, false),
             ("07-desk-dark.png", 0, true),
             ("08-timeline-dark.png", 2, true),
+            ("09-webai-dark.png", 1, true),
         };
 
         foreach (var (file, tab, dark) in shots)
@@ -229,6 +463,30 @@ public partial class MainWindow : Window
             using var rtb = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
             rtb.Render(this);
             rtb.Save(Path.Combine(outDir, file));
+        }
+
+        // Capture frosted-glass Update Banner (mid-countdown) + Toast pill on Light & Dark
+        vm.IsDarkTheme = false;
+        vm.ActiveTab = 1;
+        _ = ShowUpdateBannerAsync("0.5.6");
+        _ = ShowToastAnimatedAsync("已复制到剪贴板", false);
+        await Task.Delay(1800);
+        {
+            var pixelSize = new PixelSize(Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
+            using var rtb = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
+            rtb.Render(this);
+            rtb.Save(Path.Combine(outDir, "10-banners-light.png"));
+        }
+
+        vm.IsDarkTheme = true;
+        _ = ShowUpdateBannerAsync("0.5.6");
+        _ = ShowToastAnimatedAsync("发现异常，请检查日志", true);
+        await Task.Delay(1800);
+        {
+            var pixelSize = new PixelSize(Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
+            using var rtb = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
+            rtb.Render(this);
+            rtb.Save(Path.Combine(outDir, "11-banners-dark.png"));
         }
 
         vm.IsDarkTheme = false;

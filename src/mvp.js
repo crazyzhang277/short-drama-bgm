@@ -313,6 +313,28 @@ async function findTranscript(videoPath, transcriptDir, duration) {
   return null;
 }
 
+async function findCachedTranscript(outputDir, videoPath, sourceStat, duration, language) {
+  const episode = path.parse(videoPath).name;
+  const candidate = path.join(outputDir, '.bgm-cache', `${episode}_transcript.json`);
+  if (!(await pathExists(candidate))) return null;
+  try {
+    const raw = JSON.parse(await fs.readFile(candidate, 'utf8'));
+    const expectedFp = `${path.resolve(videoPath).toLowerCase()}|${sourceStat.size}|${sourceStat.mtimeMs}`;
+    if (!raw || raw.videoFingerprint !== expectedFp) return null;
+    if (!Array.isArray(raw.segments) || raw.segments.length === 0) return null;
+    if (language && language !== 'auto' && raw.language && raw.language !== language) return null;
+    return {
+      path: candidate,
+      segments: normalizeTranscript(raw, duration),
+      source: raw.source || raw.provider || 'cache',
+      language: raw.language,
+      languageProbability: raw.language_probability,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function runTranscriber(videoPath, outputPath, options) {
   const venvPython = path.join(__dirname, '..', '.venv', 'Scripts', 'python.exe');
   const python = process.env.PYTHON || (await pathExists(venvPython) ? venvPython : 'python');
@@ -1108,8 +1130,11 @@ async function renderEpisode({ videoPath, outputDir, groups, state, options, cat
 
     let activeTranscript = transcript;
     if (!activeTranscript && options.transcribe && probe.hasAudio) {
-      stage('transcribing');
-      activeTranscript = await runTranscriber(videoPath, tempTranscriptPath, options);
+      activeTranscript = await findCachedTranscript(outputDir, videoPath, sourceStat, probe.duration, options.language);
+      if (!activeTranscript) {
+        stage('transcribing');
+        activeTranscript = await runTranscriber(videoPath, tempTranscriptPath, options);
+      }
     }
 
     stage('detecting-scenes');
@@ -1577,6 +1602,7 @@ module.exports = {
   parseArgs,
   resolveOutputVideoStem,
   runBatch,
+  findCachedTranscript,
   runTranscriber,
   scanMusic,
   scanVideos,

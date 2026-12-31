@@ -760,6 +760,7 @@ async function exportWebAiPrompt(input = {}, runtime = {}, progress = null) {
 
     const results = new Array(selectedVideos.length);
     const missingTranscripts = [];
+    const transcribeErrors = [];
     let completed = 0;
 
     // Transcribe sequentially on CPU when requested so Whisper doesn't thrash cores; otherwise run fast concurrent pool.
@@ -816,6 +817,9 @@ async function exportWebAiPrompt(input = {}, runtime = {}, progress = null) {
         } catch (err) {
           await fs.unlink(tmpTranscriptPath).catch(() => {});
           if (controller.signal.aborted) throw err;
+          const message = err?.message || String(err);
+          transcribeErrors.push({ episode, error: message });
+          progress?.({ phase: 'warn', completed, total: selectedVideos.length, episode, message });
         }
       }
       if (!transcript.length) missingTranscripts.push(episode);
@@ -854,7 +858,7 @@ async function exportWebAiPrompt(input = {}, runtime = {}, progress = null) {
 
     const episodes = results.filter(Boolean);
     const prompt = buildWebAiPrompt({ episodes, availableSubcategories });
-    return { prompt, episodeCount: episodes.length, missingTranscripts };
+    return { prompt, episodeCount: episodes.length, missingTranscripts, transcribeErrors };
   } finally {
     if (webAiRun === controller) webAiRun = null;
   }

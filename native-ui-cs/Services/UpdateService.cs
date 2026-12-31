@@ -26,7 +26,7 @@ public sealed class UpdateService : IDisposable
 
     public UpdateService(string currentVersion)
     {
-        State.CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.5.5" : currentVersion;
+        State.CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.5.6" : currentVersion;
         _http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"BgmStudio/{State.CurrentVersion}");
         _pendingDir = Path.Combine(
@@ -37,12 +37,15 @@ public sealed class UpdateService : IDisposable
 
     private void Notify() => StateChanged?.Invoke(State);
 
-    public async Task CheckAsync(CancellationToken ct = default)
+    public async Task CheckAsync(CancellationToken ct = default, bool silent = false)
     {
         if (State.Status is "checking" or "downloading" or "installing") return;
-        State.Status = "checking";
-        State.ErrorMessage = "";
-        Notify();
+        if (!silent)
+        {
+            State.Status = "checking";
+            State.ErrorMessage = "";
+            Notify();
+        }
 
         try
         {
@@ -97,6 +100,11 @@ public sealed class UpdateService : IDisposable
         }
         catch (Exception ex)
         {
+            if (silent)
+            {
+                if (State.Status == "checking") State.Status = "idle";
+                return;
+            }
             State.Status = "error";
             State.ErrorMessage = $"检查更新失败：{ex.Message}";
             Notify();

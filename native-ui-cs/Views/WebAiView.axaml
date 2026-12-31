@@ -4,73 +4,264 @@
              xmlns:controls="clr-namespace:BgmStudio.Controls"
              x:Class="BgmStudio.Views.WebAiView"
              Classes="view-page">
-  <Grid RowDefinitions="Auto,*" Margin="24,20" RowSpacing="16">
-    <!-- Header -->
+  <Grid RowDefinitions="Auto,Auto,*" Margin="24,20" RowSpacing="14">
+    <!-- Minimal Header -->
     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
         <TextBlock Text="AI 协同" Classes="page-title" />
-        <Border Classes="pill" IsVisible="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}">
-          <TextBlock Text="{Binding WebAiSavedCount, StringFormat='已载入 {0} 集方案'}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
-        </Border>
-        <Border Classes="status-pill tone-danger" IsVisible="{Binding WebAiJsonHasError}">
-          <TextBlock Text="JSON 语法有误 · 未同步" />
+        <Border Classes="status-pill" IsVisible="{Binding TotalCount, Converter={x:Static conv:UiConverters.PositiveInt}}">
+          <TextBlock Text="{Binding TotalCount, StringFormat='{}{0} 集'}" />
         </Border>
       </StackPanel>
 
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-        <Button Classes="btn-secondary" Content="清空方案" Command="{Binding ClearWebAiPlansCommand}"
-                IsVisible="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}" />
-        <Button Classes="btn-primary" Content="按 AI 方案配乐"
-                Command="{Binding StartBatchCommand}" CommandParameter="web-ai"
-                IsEnabled="{Binding WebAiSavedCount, Converter={x:Static conv:UiConverters.PositiveInt}}" />
-      </StackPanel>
+      <Button Grid.Column="1" Classes="btn-ghost" Content="重置"
+              Command="{Binding ResetWebAiFlowCommand}"
+              IsVisible="{Binding CanResetWebAi}" />
     </Grid>
 
-    <!-- 2-Column Clean Workflow -->
-    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="16">
-      <!-- Step 1: Export Prompt -->
-      <Border Grid.Column="0" Classes="card">
-        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
-          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto">
-            <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource ActionPrimaryBg}" Margin="0,0,8,0">
-              <TextBlock Text="1" Foreground="{DynamicResource ActionPrimaryFg}" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <TextBlock Grid.Column="1" Text="导出剧情包" Classes="section-title" VerticalAlignment="Center" />
-            <CheckBox Grid.Column="2" Content="含转场" IsChecked="{Binding WebAiIncludeScenes}" Margin="0,0,8,0" FontSize="12" VerticalAlignment="Center" />
-            <Button Grid.Column="3" Classes="btn-ghost" Content="提取台词" Margin="0,0,6,0"
-                    Command="{Binding ExtractDialogueAndExportCommand}"
-                    IsVisible="{Binding IsExportingWebAi, Converter={x:Static conv:UiConverters.InverseBool}}" />
-            <Button Grid.Column="4" Classes="btn-secondary" Content="生成并复制"
-                    Command="{Binding ExportWebAiPromptCommand}"
-                    IsVisible="{Binding IsExportingWebAi, Converter={x:Static conv:UiConverters.InverseBool}}" />
-            <Button Grid.Column="4" Classes="btn-danger" Content="停止"
-                    Command="{Binding StopWebAiExportCommand}"
-                    IsVisible="{Binding IsExportingWebAi}" />
-          </Grid>
-
-          <!-- Live Progress + Flip-Down Rotating Tips (only visible while working) -->
-          <Border Grid.Row="1" Classes="card-subtle" Padding="12,10" IsVisible="{Binding IsExportingWebAi}">
-            <StackPanel Spacing="7">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <controls:EqualizerControl IsActive="{Binding IsExportingWebAi}" BarBrush="{DynamicResource AccentBrush}" />
-                  <TextBlock Text="{Binding WebAiStatus}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                </StackPanel>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding WebAiProgressPercent, StringFormat='{}{0:F0}%'}"
-                           Classes="mono" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource AccentBrush}"
-                           VerticalAlignment="Center" />
-              </Grid>
-              <ProgressBar Minimum="0" Maximum="100" Value="{Binding WebAiProgressPercent}"
-                           Height="5" CornerRadius="3"
-                           Foreground="{DynamicResource AccentBrush}"
-                           Background="{DynamicResource BorderSubtle}" />
-              <controls:FlipTickerText IsActive="{Binding IsExportingWebAi}" />
-            </StackPanel>
+    <!-- Unified Top 1 -> 2 -> 3 Guide & Action Bar -->
+    <Border Grid.Row="1" Classes="card" Padding="14,12">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto,*,Auto,*" ColumnSpacing="8">
+          <!-- Step 1 -->
+          <Border Grid.Column="0" Classes="step-slot"
+                  Classes.active="{Binding WebAiStep1Active}"
+                  Classes.done="{Binding WebAiStep1Done}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0" Classes="step-badge">
+                <TextBlock Text="{Binding WebAiStep1BadgeText}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="提取剧情包" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <CheckBox Content="含转场" IsChecked="{Binding WebAiIncludeScenes}" FontSize="11.5" MinHeight="0" Padding="4,0,0,0" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Classes="btn-primary" Padding="12,7" FontSize="12.5"
+                        Content="{Binding WebAiStep1ButtonText}"
+                        Command="{Binding ExtractDialogueAndExportCommand}">
+                  <Button.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="IsExportingWebAi" Converter="{x:Static conv:UiConverters.InverseBool}" />
+                      <Binding Path="WebAiShowStep1Primary" />
+                    </MultiBinding>
+                  </Button.IsVisible>
+                </Button>
+                <Button Classes="btn-secondary" Padding="12,7" FontSize="12.5"
+                        Content="{Binding WebAiStep1ButtonText}"
+                        Command="{Binding ExtractDialogueAndExportCommand}">
+                  <Button.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="IsExportingWebAi" Converter="{x:Static conv:UiConverters.InverseBool}" />
+                      <Binding Path="WebAiHasPrompt" />
+                    </MultiBinding>
+                  </Button.IsVisible>
+                </Button>
+                <Button Classes="btn-danger" Padding="12,7" FontSize="12.5" Content="停止"
+                        Command="{Binding StopWebAiExportCommand}"
+                        IsVisible="{Binding IsExportingWebAi}" />
+              </StackPanel>
+            </Grid>
           </Border>
 
-          <TextBox Grid.Row="2"
+          <!-- Arrow 1 -> 2 -->
+          <Path Grid.Column="1" Classes="step-arrow" Classes.lit="{Binding WebAiStep1Done}"
+                Data="M 1,6 L 13,6 M 9,2 L 13,6 L 9,10" />
+
+          <!-- Step 2 -->
+          <Border Grid.Column="2" Classes="step-slot"
+                  Classes.active="{Binding WebAiStep2Active}"
+                  Classes.done="{Binding WebAiStep2Done}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0" Classes="step-badge">
+                <TextBlock Text="{Binding WebAiStep2BadgeText}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="粘贴 JSON" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding WebAiStep2SubText}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="btn-primary" Padding="12,7" FontSize="12.5"
+                      Content="{Binding WebAiStep2ButtonText}"
+                      Command="{Binding ImportWebAiPlanCommand}"
+                      IsEnabled="{Binding CanSaveWebAiJson}"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- Arrow 2 -> 3 -->
+          <Path Grid.Column="3" Classes="step-arrow" Classes.lit="{Binding WebAiStep2Done}"
+                Data="M 1,6 L 13,6 M 9,2 L 13,6 L 9,10" />
+
+          <!-- Step 3 (ProgressBar hugs the inside bottom edge of the box) -->
+          <Border Grid.Column="4" Classes="step-slot"
+                  Padding="0"
+                  ClipToBounds="True"
+                  Classes.active="{Binding WebAiStep3Highlight}"
+                  Classes.done="{Binding WebAiStep3BadgeIsDone}">
+            <Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="12,10">
+                <Border Grid.Column="0" Classes="step-badge">
+                  <TextBlock Text="{Binding WebAiStep3BadgeText}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="开始配乐" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding WebAiStep3SubText}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button Classes="btn-accent" Padding="12,7" FontSize="12.5"
+                          Content="{Binding WebAiStep3ButtonText}"
+                          Command="{Binding StartBatchCommand}" CommandParameter="web-ai"
+                          IsEnabled="{Binding WebAiStep3Ready}"
+                          IsVisible="{Binding IsBatchRunning, Converter={x:Static conv:UiConverters.InverseBool}}" />
+                  <Button Classes="btn-danger" Padding="12,7" FontSize="12.5" Content="停止"
+                          Command="{Binding StopBatchCommand}"
+                          IsVisible="{Binding IsBatchRunning}" />
+                </StackPanel>
+              </Grid>
+
+              <ProgressBar VerticalAlignment="Bottom"
+                           Minimum="0" Maximum="100" Value="{Binding WebAiStep3ProgressPercent}"
+                           MinWidth="0" Height="4" CornerRadius="0,0,9,9"
+                           Foreground="{DynamicResource AccentBrush}"
+                           Background="{DynamicResource BorderSubtle}"
+                           IsVisible="{Binding IsBatchRunning}" />
+              <ProgressBar VerticalAlignment="Bottom"
+                           Minimum="0" Maximum="100" Value="100"
+                           MinWidth="0" Height="4" CornerRadius="0,0,9,9"
+                           Foreground="{DynamicResource SuccessBrush}"
+                           Background="Transparent"
+                           IsVisible="{Binding WebAiStep3BadgeIsDone}" />
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- Slim step readiness progress bar (idle) -->
+        <ProgressBar Minimum="0" Maximum="100" Value="{Binding WebAiFlowProgressPercent}"
+                     Height="3" CornerRadius="2"
+                     Foreground="{DynamicResource AccentBrush}"
+                     Background="{DynamicResource BorderSubtle}"
+                     IsVisible="{Binding WebAiIdleProgressVisible}" />
+
+        <!-- Live extraction progress strip (Step 1 working) -->
+        <Border Classes="card-subtle" Padding="12,9" IsVisible="{Binding IsExportingWebAi}">
+          <StackPanel Spacing="7">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <controls:EqualizerControl IsActive="{Binding IsExportingWebAi}" BarBrush="{DynamicResource AccentBrush}" />
+                <TextBlock Text="{Binding WebAiStatus}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </StackPanel>
+              <TextBlock Grid.Column="1"
+                         Text="{Binding WebAiProgressPercent, StringFormat='{}{0:F0}%'}"
+                         Classes="mono" FontSize="12" FontWeight="SemiBold"
+                         Foreground="{DynamicResource AccentBrush}"
+                         VerticalAlignment="Center" />
+            </Grid>
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding WebAiProgressPercent}"
+                         Height="5" CornerRadius="3"
+                         Foreground="{DynamicResource AccentBrush}"
+                         Background="{DynamicResource BorderSubtle}" />
+            <controls:FlipTickerText IsActive="{Binding IsExportingWebAi}" />
+          </StackPanel>
+        </Border>
+
+        <!-- Live batch rendering progress strip (Step 3 working) -->
+        <Border Classes="card-subtle" Padding="12,9" IsVisible="{Binding WebAiShowLiveBatchStrip}">
+          <StackPanel Spacing="7">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+              <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+                <controls:EqualizerControl Grid.Column="0" IsActive="{Binding IsBatchRunning}" BarBrush="{DynamicResource AccentBrush}" />
+                <controls:FlipTickerText Grid.Column="1"
+                                         Text="{Binding ProgressHeadline}"
+                                         IsActive="{Binding IsBatchRunning}"
+                                         UsePrimaryForeground="True"
+                                         FontSize="12.5"
+                                         FontWeight="SemiBold"
+                                         MaxWidth="220" />
+                <TextBlock Grid.Column="2" Text="{Binding ProgressMeta}"
+                           Classes="mono" FontSize="12"
+                           Foreground="{DynamicResource TextSecondary}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+              </Grid>
+              <TextBlock Grid.Column="1"
+                         Text="{Binding BatchProgressPercent, StringFormat='{}{0:F0}%'}"
+                         Classes="mono" FontSize="12" FontWeight="SemiBold"
+                         MinWidth="40" TextAlignment="Right"
+                         Foreground="{DynamicResource AccentBrush}"
+                         VerticalAlignment="Center" />
+              <Button Grid.Column="2" Classes="btn-ghost" Padding="10,4" FontSize="11.5"
+                      Content="{Binding WebAiQueueButtonText}"
+                      Command="{Binding ToggleWebAiQueueDrawerCommand}" />
+            </Grid>
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding BatchProgressPercent}"
+                         MinWidth="0" Height="5" CornerRadius="3"
+                         Foreground="{DynamicResource AccentBrush}"
+                         Background="{DynamicResource BorderSubtle}">
+              <ProgressBar.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Value" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                </Transitions>
+              </ProgressBar.Transitions>
+            </ProgressBar>
+            <controls:FlipTickerText IsActive="{Binding IsBatchRunning}" Mode="batch" />
+          </StackPanel>
+        </Border>
+
+        <!-- Inline Dropdown Queue Drawer (stays on AI collab page, no jump to Desk) -->
+        <Border Classes="card-subtle" Padding="8,6" IsVisible="{Binding ShowWebAiQueueDrawer}">
+          <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Episodes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border CornerRadius="8" Padding="10,7" Margin="0,1"
+                          Background="Transparent">
+                    <Grid ColumnDefinitions="Auto,68,58,*" ColumnSpacing="10" VerticalAlignment="Center">
+                      <Border Grid.Column="0" Classes="status-pill"
+                              Classes.tone-success="{Binding IsToneSuccess}"
+                              Classes.tone-accent="{Binding IsToneAccent}"
+                              Classes.tone-warning="{Binding IsToneWarning}"
+                              Classes.tone-danger="{Binding IsToneDanger}">
+                        <TextBlock Text="{Binding StatusLabel}" />
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="{Binding Episode}"
+                                 FontWeight="SemiBold" FontSize="12"
+                                 TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding DurationText}"
+                                 Classes="mono" FontSize="11.5"
+                                 Foreground="{DynamicResource TextSecondary}"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding MoodSummary}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource TextSecondary}"
+                                 TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- Flat 2-Column Content Workspace (no duplicate step numbers, no bottom buttons) -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="16">
+      <!-- Left: Prompt Preview -->
+      <Border Grid.Column="0" Classes="card" Classes.step-focus="{Binding WebAiStep1Active}">
+        <Grid RowDefinitions="Auto,*" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0" Text="剧情包" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="status-pill tone-success" Margin="0,0,6,0"
+                    IsVisible="{Binding WebAiStep1Done}">
+              <TextBlock Text="已复制" />
+            </Border>
+            <Button Grid.Column="2" Classes="btn-ghost" Content="复制"
+                    Command="{Binding CopyWebAiPromptCommand}"
+                    IsVisible="{Binding CanCopyWebAiPrompt}" />
+          </Grid>
+
+          <TextBox Grid.Row="1"
                    Classes="clean"
                    Text="{Binding WebAiPrompt}"
                    IsReadOnly="True"
@@ -78,22 +269,25 @@
                    TextWrapping="Wrap"
                    FontFamily="{DynamicResource MonoFont}"
                    FontSize="11.5"
-                   Watermark="点击右上角生成，直接粘贴到 DeepSeek / 豆包 / Kimi / Gemini" />
-
-          <TextBlock Grid.Row="3" Text="{Binding WebAiStatus}" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                     IsVisible="{Binding IsExportingWebAi, Converter={x:Static conv:UiConverters.InverseBool}}" />
+                   Watermark="点上方「提取剧情包」，自动识别台词并复制" />
         </Grid>
       </Border>
 
-      <!-- Step 2: Paste JSON Plan -->
-      <Border Grid.Column="1" Classes="card">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
-            <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" Margin="0,0,8,0">
-              <TextBlock Text="2" Foreground="#FFFFFF" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <TextBlock Grid.Column="1" Text="粘贴 JSON 方案" Classes="section-title" VerticalAlignment="Center" />
-            <Button Grid.Column="2" Classes="btn-primary" Padding="12,7" Content="校验并保存" Command="{Binding ImportWebAiPlanCommand}" />
+      <!-- Right: JSON Plan Input -->
+      <Border Grid.Column="1" Classes="card" Classes.step-focus="{Binding WebAiStep2Active}">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0" Text="AI 返回的 JSON" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="DeepSeek / 豆包 / Kimi" FontSize="11.5" Foreground="{DynamicResource TextMuted}"
+                         IsVisible="{Binding WebAiShowStep2Meta}" />
+              <Border Classes="status-pill tone-success" IsVisible="{Binding WebAiStep2Done}">
+                <TextBlock Text="{Binding WebAiSavedCount, StringFormat='已载入 {0} 集'}" />
+              </Border>
+              <Border Classes="status-pill tone-danger" IsVisible="{Binding WebAiJsonHasError}">
+                <TextBlock Text="格式有误" />
+              </Border>
+            </StackPanel>
           </Grid>
 
           <TextBox Grid.Row="1"
@@ -105,14 +299,10 @@
                    FontSize="11.5"
                    Watermark="粘贴 AI 返回的 JSON" />
 
-          <StackPanel Grid.Row="2">
-            <TextBlock Text="{Binding WebAiPlanFeedback}" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource DangerBrush}"
-                       IsVisible="{Binding WebAiJsonHasError}" />
-            <TextBlock Text="{Binding WebAiPlanFeedback}" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextSecondary}"
-                       IsVisible="{Binding WebAiJsonHasError, Converter={x:Static conv:UiConverters.InverseBool}}" />
-          </StackPanel>
+          <TextBlock Grid.Row="2" Text="{Binding WebAiPlanFeedback}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource DangerBrush}"
+                     IsVisible="{Binding WebAiJsonHasError}" />
         </Grid>
       </Border>
     </Grid>
