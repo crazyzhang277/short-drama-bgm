@@ -26,7 +26,7 @@ public sealed class UpdateService : IDisposable
 
     public UpdateService(string currentVersion)
     {
-        State.CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.5.1" : currentVersion;
+        State.CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.5.2" : currentVersion;
         _http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"BgmStudio/{State.CurrentVersion}");
         _pendingDir = Path.Combine(

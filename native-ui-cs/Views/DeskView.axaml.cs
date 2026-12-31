@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -10,6 +11,21 @@ public partial class DeskView : UserControl
     public DeskView()
     {
         InitializeComponent();
+        FreezeTailSecondsBox.AddHandler(TextInputEvent, OnDigitOnlyTextInput, RoutingStrategies.Tunnel);
+        FreezeTailFramesBox.AddHandler(TextInputEvent, OnDigitOnlyTextInput, RoutingStrategies.Tunnel);
+    }
+
+    private void OnDigitOnlyTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(e.Text) && !e.Text.All(char.IsAsciiDigit))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnFreezeTailPartLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.NormalizeFreezeTailParts();
     }
 
     private void OnEpisodeRowPressed(object? sender, PointerPressedEventArgs e)

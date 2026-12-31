@@ -332,7 +332,25 @@
               </Grid>
               <Grid ColumnDefinitions="*,128">
                 <TextBlock Text="片尾定格 (秒:帧)" Classes="label-muted" VerticalAlignment="Center" />
-                <TextBox Grid.Column="1" Classes="clean" Text="{Binding FreezeTail}" HorizontalContentAlignment="Center" />
+                <Grid Grid.Column="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+                  <TextBox x:Name="FreezeTailSecondsBox" Grid.Column="0" Classes="clean" MinWidth="0" Padding="4,6" MaxLength="3"
+                           FontFamily="{DynamicResource MonoFont}"
+                           Text="{Binding FreezeTailSecondsText}"
+                           HorizontalContentAlignment="Center"
+                           LostFocus="OnFreezeTailPartLostFocus"
+                           ToolTip.Tip="秒" />
+                  <TextBlock Grid.Column="1" Text=":" FontFamily="{DynamicResource MonoFont}"
+                             FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextSecondary}"
+                             VerticalAlignment="Center" HorizontalAlignment="Center"
+                             IsHitTestVisible="False" />
+                  <TextBox x:Name="FreezeTailFramesBox" Grid.Column="2" Classes="clean" MinWidth="0" Padding="4,6" MaxLength="2"
+                           FontFamily="{DynamicResource MonoFont}"
+                           Text="{Binding FreezeTailFramesText}"
+                           HorizontalContentAlignment="Center"
+                           LostFocus="OnFreezeTailPartLostFocus"
+                           ToolTip.Tip="帧" />
+                </Grid>
               </Grid>
             </StackPanel>
           </StackPanel>

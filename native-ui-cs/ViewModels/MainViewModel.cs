@@ -31,6 +31,7 @@ public sealed partial class MainViewModel : ObservableObject
     private CancellationTokenSource? _webAiDebounceCts;
     private bool _suppressWebAiDebounce;
     private bool _suppressConfigSync;
+    private bool _syncingFreezeTail;
     private int _inspectSeq;
     private int _detailSeq;
 
@@ -40,7 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
     // Navigation (0..5)
     [ObservableProperty] private int _activeTab;
     [ObservableProperty] private string _activePreset = "drama";
-    [ObservableProperty] private string _appVersion = "0.5.1";
+    [ObservableProperty] private string _appVersion = "0.5.2";
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private bool _isBackendReady;
     [ObservableProperty] private bool _isBatchRunning;
@@ -70,6 +71,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private double _fadeIn = 2;
     [ObservableProperty] private double _fadeOut = 2;
     [ObservableProperty] private string _freezeTail = "0:00";
+    [ObservableProperty] private string _freezeTailSecondsText = "0";
+    [ObservableProperty] private string _freezeTailFramesText = "00";
     [ObservableProperty] private int _minTracksPerEpisode = 1;
     [ObservableProperty] private int _maxTracksPerEpisode = 3;
     [ObservableProperty] private bool _outputAudio = false;
@@ -247,7 +250,7 @@ public sealed partial class MainViewModel : ObservableObject
             var info = await _rpc.CallAsync<AppInfoResult>("app:info");
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.1" : info.Version;
+                AppVersion = string.IsNullOrWhiteSpace(info.Version) ? "0.5.2" : info.Version;
                 if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(info.Defaults?.Output))
                     OutputPath = info.Defaults.Output;
                 IsBackendReady = true;
@@ -295,7 +298,91 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnTransitionFadeEnabledChanged(bool value) => SyncToConfig();
     partial void OnTransitionFadeDurationChanged(double value) => SyncToConfig();
     partial void OnDuckDbChanged(double value) => SyncToConfig();
-    partial void OnFreezeTailChanged(string value) => SyncToConfig();
+    partial void OnFreezeTailChanged(string value)
+    {
+        if (!_syncingFreezeTail)
+        {
+            _syncingFreezeTail = true;
+            try
+            {
+                var parts = (value ?? "").Split(':');
+                var sec = parts.Length > 0 && int.TryParse(parts[0].Trim(), out var s) && s >= 0 ? Math.Min(s, 999) : 0;
+                var frm = parts.Length > 1 && int.TryParse(parts[1].Trim(), out var f) && f >= 0 ? Math.Min(f, 99) : 0;
+                FreezeTailSecondsText = sec.ToString();
+                FreezeTailFramesText = frm.ToString("D2");
+                var normalized = $"{sec}:{frm:D2}";
+                if (value != normalized) FreezeTail = normalized;
+            }
+            finally
+            {
+                _syncingFreezeTail = false;
+            }
+        }
+        SyncToConfig();
+    }
+
+    partial void OnFreezeTailSecondsTextChanged(string value)
+    {
+        if (_syncingFreezeTail) return;
+        var filtered = FilterDigits(value, 3);
+        if (filtered != value)
+        {
+            FreezeTailSecondsText = filtered;
+            return;
+        }
+        ComposeFreezeTail();
+    }
+
+    partial void OnFreezeTailFramesTextChanged(string value)
+    {
+        if (_syncingFreezeTail) return;
+        var filtered = FilterDigits(value, 2);
+        if (filtered != value)
+        {
+            FreezeTailFramesText = filtered;
+            return;
+        }
+        ComposeFreezeTail();
+    }
+
+    public void NormalizeFreezeTailParts()
+    {
+        _syncingFreezeTail = true;
+        try
+        {
+            var sec = int.TryParse(FreezeTailSecondsText, out var s) && s >= 0 ? Math.Min(s, 999) : 0;
+            var frm = int.TryParse(FreezeTailFramesText, out var f) && f >= 0 ? Math.Min(f, 99) : 0;
+            FreezeTailSecondsText = sec.ToString();
+            FreezeTailFramesText = frm.ToString("D2");
+            FreezeTail = $"{sec}:{frm:D2}";
+        }
+        finally
+        {
+            _syncingFreezeTail = false;
+        }
+        SyncToConfig();
+    }
+
+    private void ComposeFreezeTail()
+    {
+        var sec = int.TryParse(FreezeTailSecondsText, out var s) && s >= 0 ? s : 0;
+        var frm = int.TryParse(FreezeTailFramesText, out var f) && f >= 0 ? f : 0;
+        _syncingFreezeTail = true;
+        try
+        {
+            FreezeTail = $"{sec}:{frm:D2}";
+        }
+        finally
+        {
+            _syncingFreezeTail = false;
+        }
+    }
+
+    private static string FilterDigits(string? input, int maxLen)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+        return new string(input.Where(char.IsAsciiDigit).Take(maxLen).ToArray());
+    }
     partial void OnMinTracksPerEpisodeChanged(int value) => SyncToConfig();
     partial void OnMaxTracksPerEpisodeChanged(int value) => SyncToConfig();
     partial void OnOutputTimelineChanged(bool value) => SyncToConfig();
