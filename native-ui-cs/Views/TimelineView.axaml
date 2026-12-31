@@ -74,7 +74,7 @@
                           PointerPressed="OnSegmentPressed"
                           Cursor="Hand">
                     <Grid RowDefinitions="*,Auto">
-                      <StackPanel Grid.Row="0" Spacing="3" Margin="11,9,11,9">
+                      <StackPanel Grid.Row="0" Spacing="3" Margin="11,9,11,6">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                           <TextBlock Grid.Column="0" Classes="seg-title" Text="{Binding DisplayMood}" TextTrimming="CharacterEllipsis" />
                           <TextBlock Grid.Column="1" Text="{Binding RangeText}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />

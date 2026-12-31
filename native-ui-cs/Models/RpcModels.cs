@@ -122,7 +122,7 @@ public sealed class FlexibleDuckSegmentsConverter : JsonConverter<List<List<doub
 
 public sealed class AppInfoResult
 {
-    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.3";
+    [JsonPropertyName("version")] public string Version { get; set; } = "0.5.4";
     [JsonPropertyName("bundledRuntime")] public bool BundledRuntime { get; set; }
     [JsonPropertyName("running")] public bool Running { get; set; }
     [JsonPropertyName("node")] public string Node { get; set; } = "";
